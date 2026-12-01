@@ -78,3 +78,22 @@ export function nonprodGateInjection(tokenSha256Hex: string): string {
   }
 `;
 }
+
+/**
+ * The gate hash for `nonprodGateInjection`, from `NONPROD_GATE_TOKEN_SHA256`, which sst-foundation's `gate-code` block
+ * exports before every deploy and removal (app-ci `nonprod-gate: true`). The hash is derived from the code's one copy in
+ * SSM (`/qa/<app>/nonprod-gate-token`) on each deploy, so it can't go stale and previews follow a rotation on their next
+ * deploy. Not read through Pulumi on purpose: `aws.ssm.getParameter` stores a SecureString's plain value in state.
+ * Throws when the variable is missing, so a gated stage never deploys without its gate. Locally:
+ *   export NONPROD_GATE_TOKEN_SHA256=$(aws ssm get-parameter --name /qa/<app>/nonprod-gate-token --with-decryption \
+ *     --query Parameter.Value --output text | tr -d '\n' | sha256sum | cut -d' ' -f1)
+ */
+export function nonprodGateHashFromEnv(env: Record<string, string | undefined> = process.env): string {
+  const hash = env.NONPROD_GATE_TOKEN_SHA256 ?? "";
+  if (!/^[0-9a-f]{64}$/.test(hash)) {
+    throw new Error(
+      "NONPROD_GATE_TOKEN_SHA256 isn't set (or isn't a SHA-256 hex): in CI pass `nonprod-gate: true` to app-ci/app-ops/preview-cleanup; locally see nonprodGateHashFromEnv's comment",
+    );
+  }
+  return hash;
+}

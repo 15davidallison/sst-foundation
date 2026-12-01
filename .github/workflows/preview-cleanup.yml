@@ -12,6 +12,7 @@
 #         app-name: my-app
 #         role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}      # the non-prod role
 #         pr-number: ${{ github.event.number }}          # empty on schedule = TTL sweep
+#         nonprod-gate: true                             # if the app uses the SSM gate code (app-ci's nonprod-gate)
 #
 # Sweep: lists `app/<app-name>/pr-*.json` in the SST state bucket and removes stages whose state object was last
 # written more than `ttl-minutes` ago (SST rewrites it on every deploy). Scheduled runs are best-effort and can be late.
@@ -45,6 +46,10 @@ on:
       sst-install:
         type: boolean
         default: true
+      nonprod-gate:
+        description: Export the gate hash before removing (sst.config.ts reads it with nonprodGateHashFromEnv); a missing code is fine here
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -103,6 +108,12 @@ jobs:
         env:
           STAGES: ${{ steps.select.outputs.stages }}
         run: npx sst install --stage "${STAGES%% *}"
+      - if: inputs.nonprod-gate && steps.select.outputs.stages != ''
+        uses: $/.github/actions/gate-code
+        with:
+          app-name: ${{ inputs.app-name }}
+          stage: pr-cleanup # any non-production name: this only reads
+          allow-missing: "true"
       - name: Remove stages
         if: steps.select.outputs.stages != ''
         env:

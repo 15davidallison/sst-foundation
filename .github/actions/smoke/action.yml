@@ -1,7 +1,7 @@
 name: sst-foundation smoke
 description: >-
   Smoke-test a deployed stage: GET the URL (retries), expect HTTP 200, optionally a jq expression on the JSON body,
-  then an optional command with SMOKE_URL and SMOKE_STAGE set. Needs no AWS credentials. An empty URL skips the check.
+  then an optional command with SMOKE_URL, SMOKE_STAGE and NONPROD_TOKEN set. Needs no AWS credentials. An empty URL skips the check.
 inputs:
   url:
     default: ""
@@ -13,7 +13,9 @@ inputs:
     description: Extra smoke test (e.g. `npm run smoke`); needs the repo set up
     default: ""
   nonprod-token:
-    description: Sent as x-nonprod-token (non-production stages behind the CloudFront gate only)
+    description: >-
+      Sent as x-nonprod-token (non-production stages behind the CloudFront gate only). A code exported by a
+      `gate-code` step earlier in this job (NONPROD_GATE_TOKEN) takes precedence: SSM is the one source of truth.
     default: ""
 runs:
   using: composite
@@ -26,6 +28,7 @@ runs:
         NONPROD_TOKEN: ${{ inputs.nonprod-token }}
       run: |
         set -euo pipefail
+        NONPROD_TOKEN=${NONPROD_GATE_TOKEN:-${NONPROD_TOKEN:-}}
         if [ -z "$SMOKE_URL" ]; then echo "No smoke URL configured; skipping"; exit 0; fi
         hdr=()
         if [ -n "$NONPROD_TOKEN" ]; then hdr=(-H "x-nonprod-token: $NONPROD_TOKEN"); fi
@@ -41,4 +44,4 @@ runs:
         SMOKE_STAGE: ${{ inputs.stage }}
         NONPROD_TOKEN: ${{ inputs.nonprod-token }}
         SMOKE_COMMAND: ${{ inputs.command }}
-      run: bash -c "$SMOKE_COMMAND"
+      run: NONPROD_TOKEN=${NONPROD_GATE_TOKEN:-${NONPROD_TOKEN:-}} bash -c "$SMOKE_COMMAND"

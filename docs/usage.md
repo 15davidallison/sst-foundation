@@ -178,7 +178,8 @@ and `concurrency`.
 | `copy-secrets` | Copy one stage's secret values to another (previews). Never prints names or values; refuses values spanning several lines | **`from`**, **`to`**, `production-stage` | none |
 | `sst-deploy` | `sst deploy`, then read URLs from `.sst/outputs.json`; names missing secrets when `secrets-from` is set | **`stage`**, `url-output`, `site-url-output`, `secrets-from` | `url`, `site` |
 | `record-outcome` | post the outcome to the record (or create one) | **`outcome`**, **`app-name`**, **`stage`**, **`region`**, **`sha`**, `deployment-id`, `action`, `site-url-output`, `account`, `site` | |
-| `smoke` | GET the URL (200, optional `jq`), then an optional command; no AWS credentials needed | `url`, `stage`, `expect-jq`, `command`, `nonprod-token` | |
+| `gate-code` | Read the non-prod gate code from SSM `/qa/<app>/nonprod-gate-token` (or, with `rotate`, write a new one first; staging only); mask it and export `NONPROD_GATE_TOKEN` and `NONPROD_GATE_TOKEN_SHA256` to the job's later steps. Never prints it; no-op on production | **`app-name`**, **`stage`**, `production-stage`, `rotate`, `allow-missing` | env only |
+| `smoke` | GET the URL (200, optional `jq`), then an optional command; no AWS credentials needed. Sends `NONPROD_GATE_TOKEN` if a `gate-code` step exported it, else `nonprod-token` | `url`, `stage`, `expect-jq`, `command`, `nonprod-token` | |
 | `sst-diff` | `sst diff --json` to a file, unmodified, and its SHA-256 (bind an approval to the exact diff: re-run before applying and compare) | **`stage`**, `path` | `path`, `sha256` |
 
 Example, a plan job on pull requests:
@@ -210,7 +211,7 @@ name: ops
 on:
   workflow_dispatch:
     inputs:
-      action: { description: "redeploy | rollback | teardown", required: true, type: choice, options: [redeploy, rollback, teardown] }
+      action: { description: "what to do", required: true, type: choice, options: [redeploy, rollback, teardown, rotate-gate-code] }
       stage: { description: "production, staging or pr-<n>", required: true, type: string }
       sha: { description: "rollback: full commit of an earlier successful deploy", required: false, type: string }
       requested-by: { description: "who asked", required: false, type: string }
@@ -227,8 +228,7 @@ jobs:
       requested-by: ${{ inputs.requested-by }}
       role-arn: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
       smoke-expect-jq: '.ok == true' # same as your app-ci call
-    secrets:
-      nonprod-token: ${{ secrets.NONPROD_GATE_TOKEN }}
+      nonprod-gate: true # same as your app-ci call
 ```
 
 - **redeploy**: deploys the newest commit with a successful deployment record on that stage, then smoke.
@@ -238,6 +238,10 @@ jobs:
   `SST_FOUNDATION_TEARDOWN=<app>/production`, which makes `foundationApp` lift `protect` for that app's production only.
   `removal` stays `retain`, so stateful resources (buckets, tables) are **kept** and keep billing until removed by hand.
   All the stage's deployment records are marked `inactive`.
+- **rotate-gate-code** (staging, `nonprod-gate: true`): writes a new random code to SSM, redeploys staging at the commit
+  it runs, smokes it with the new code, then redeploys every live preview at its commit. Rotating is also revoking. The
+  first run creates the parameter. If the staging deploy fails after the write, staging rejects every code until a
+  re-run or redeploy (fails closed).
 - Roles and trust are app-ci's: the non-prod job's OIDC subject is `...:ref:refs/heads/main`, the production job uses
   `environment: production`. No trust changes. Concurrency groups match app-ci's, so an operation never overlaps a deploy.
 - The run summary shows the action, stage, commit and `requested-by`.
@@ -252,17 +256,18 @@ Status: proven except the scheduled sweep (see Verification status).
 
 ## Non-prod edge: CloudFront gate
 
-Put non-production stages behind a CloudFront Router whose function rejects requests without a token; the function URLs become `AWS_IAM` (origin access control), so the gate can't be bypassed. Status: proven on a preview stage (see Verification status); design and IAM in offering `docs/runbooks/06-nonprod-edge.md`.
+Put non-production stages behind a CloudFront Router whose function rejects requests without the gate code; the function URLs become `AWS_IAM` (origin access control), so the gate can't be bypassed. Design and IAM: offering `docs/runbooks/06-nonprod-edge.md` (the gate) and `12-gate-codes.md` (where the code lives, rotation).
+
+The code has one copy: the SSM SecureString `/qa/<app>/nonprod-gate-token` in the app's account. With `nonprod-gate: true` on `app-ci.yml`, `app-ops.yml` and `preview-cleanup.yml`, a `gate-code` step reads it before every non-prod deploy or removal and exports its SHA-256 as `NONPROD_GATE_TOKEN_SHA256`, which `sst.config.ts` passes to the gate; non-prod smoke checks send the code. Create and rotate it with the ops action `rotate-gate-code`. The non-prod deploy role needs `ssm:GetParameter`, `ssm:PutParameter`, `ssm:AddTagsToResource` and `ssm:ListTagsForResource` on that parameter (KMS via SSM it already has).
 
 ```ts title="sst.config.ts"
 async run() {
-  const { applyEdgeNaming, nonprodGateInjection } = await import("sst-foundation");
+  const { applyEdgeNaming, nonprodGateHashFromEnv, nonprodGateInjection } = await import("sst-foundation");
   applyEdgeNaming({ transform: $transform, cloudfront: aws.cloudfront, app: $app.name, stage: $app.stage });
-  const gated = $app.stage === "staging"; // previews: IAM-only function URLs for now (runbook 06)
-  const router = gated
+  const router = $app.stage !== "production"
     ? new sst.aws.Router("Edge", {
         protection: "oac",
-        edge: { viewerRequest: { injection: new sst.Secret("NonprodGateTokenSha256").value.apply(nonprodGateInjection) } },
+        edge: { viewerRequest: { injection: nonprodGateInjection(nonprodGateHashFromEnv()) } },
       })
     : undefined;
   const api = new sst.aws.Function("Api", { handler: "src/api.handler", url: router ? { router: { instance: router } } : true });
@@ -270,9 +275,11 @@ async run() {
 }
 ```
 
-- Token: `openssl rand -hex 32`, never a human-chosen password. Store its SHA-256 (hex) as the SST secret `NonprodGateTokenSha256` on `staging` (previews inherit it), the token itself in your password manager and as the repo secret passed to `app-ci.yml` as `nonprod-token`.
-- Browser: the Basic auth prompt; any username, the token as password. Agents/CI: header `x-nonprod-token`.
+- The hash is read from the environment, not with `aws.ssm.getParameter`: that would store the plain code in Pulumi state. `nonprodGateHashFromEnv` throws when the variable is missing, so a gated stage never deploys ungated. Locally, export it first (the command is in its doc comment).
+- The code is `openssl rand -hex 32` (rotation makes it), never a human-chosen password.
+- Browser: the Basic auth prompt; any username, the code as password. Agents/CI: header `x-nonprod-token`.
 - `protection: "oac"` needs `x-amz-content-sha256` on POST/PUT from clients; use `"oac-with-edge-signing"` when an app needs browser POSTs.
+- Before v0.10.0 the hash was the SST secret `NonprodGateTokenSha256` and the code a repo secret passed as `nonprod-token`; both still work, see the changelog to move.
 
 ## Secrets and config
 
