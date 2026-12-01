@@ -1,0 +1,31 @@
+name: sst-foundation gate-code
+description: >-
+  The non-prod gate code, read from its one copy: SSM SecureString /qa/<app>/nonprod-gate-token in the app's account
+  (offering runbook 12). Masks it and exports, to the job's later steps only, NONPROD_GATE_TOKEN (smoke checks) and
+  NONPROD_GATE_TOKEN_SHA256 (sst.config.ts: nonprodGateInjection(nonprodGateHashFromEnv())). With `rotate`, first
+  writes a new random code (staging only). Never prints the code. Needs the job's non-prod role (aws-login first).
+  Does nothing on the production stage, which isn't gated.
+inputs:
+  app-name:
+    required: true
+  stage:
+    required: true
+  production-stage:
+    default: production
+  rotate:
+    description: "true = write a new random code first (staging only)"
+    default: "false"
+  allow-missing:
+    description: "true = no parameter yet is not an error; exports a hash nothing matches (removals only: the stage is going away)"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        APP: ${{ inputs.app-name }}
+        STAGE: ${{ inputs.stage }}
+        PRODUCTION_STAGE: ${{ inputs.production-stage }}
+        ROTATE: ${{ inputs.rotate }}
+        ALLOW_MISSING: ${{ inputs.allow-missing }}
+      run: '"$GITHUB_ACTION_PATH/gate-code.sh"'

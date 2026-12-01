@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { test } from "node:test";
-import { applyEdgeNaming, edgeResourceName, nonprodGateInjection } from "../src/index.ts";
+import { applyEdgeNaming, edgeResourceName, nonprodGateHashFromEnv, nonprodGateInjection } from "../src/index.ts";
 
 test("edge names carry the app-stage prefix and fit CloudFront's limit", () => {
   assert.equal(edgeResourceName("donut-nook", "staging", "RouterKvStore"), "donut-nook-staging-RouterKvStore");
@@ -70,4 +70,13 @@ test("gate: right token via Basic or header passes and the credential is strippe
 
 test("gate rejects a hash that is not 64 lowercase hex", () => {
   assert.throws(() => nonprodGateInjection("ABC"), /64 lowercase hex/);
+});
+
+test("nonprodGateHashFromEnv returns the exported hash and refuses a missing or malformed one", () => {
+  const hash = createHash("sha256").update("code").digest("hex");
+  assert.equal(nonprodGateHashFromEnv({ NONPROD_GATE_TOKEN_SHA256: hash }), hash);
+  assert.throws(() => nonprodGateHashFromEnv({}), /NONPROD_GATE_TOKEN_SHA256 isn't set/);
+  assert.throws(() => nonprodGateHashFromEnv({ NONPROD_GATE_TOKEN_SHA256: "code" }), /isn't set/);
+  // The removal placeholder is accepted (it matches no code), so a gated stage can still be removed.
+  assert.equal(nonprodGateHashFromEnv({ NONPROD_GATE_TOKEN_SHA256: "0".repeat(64) }), "0".repeat(64));
 });

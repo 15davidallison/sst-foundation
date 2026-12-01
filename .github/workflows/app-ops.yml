@@ -1,6 +1,9 @@
 # Operations on a deployed stage, triggered by hand or by a deployment console (workflow_dispatch in the app repo):
 #   redeploy  - deploy the commit the stage is running now, then smoke
 #   rollback  - deploy an earlier commit that had a successful deployment on this stage, then smoke
+#   rotate-gate-code - staging only, needs nonprod-gate: write a new random gate code to SSM, redeploy staging at the
+#               commit it runs (the deploy derives the new hash), smoke with the new code, then redeploy every live
+#               preview the same way, so the old code stops working everywhere (offering runbook 12). Also how a code is revoked.
 #   teardown  - sst remove the stage. Production is protected: this job alone sets SST_FOUNDATION_TEARDOWN=<app>/production
 #               (foundationApp lifts `protect`, keeps `removal: retain`), so stateful resources (buckets, tables) are kept.
 #
@@ -25,7 +28,7 @@ on:
   workflow_call:
     inputs:
       action:
-        description: redeploy | rollback | teardown
+        description: redeploy | rollback | teardown | rotate-gate-code
         type: string
         required: true
       stage:
@@ -66,6 +69,10 @@ on:
       smoke-expect-jq:
         type: string
         default: ""
+      nonprod-gate:
+        description: Gate code from SSM /qa/<app>/nonprod-gate-token, as in app-ci.yml. Required for rotate-gate-code.
+        type: boolean
+        default: false
     secrets:
       nonprod-token:
         required: false
@@ -83,12 +90,14 @@ jobs:
     outputs:
       ref: ${{ steps.plan.outputs.ref }}
       target: ${{ steps.plan.outputs.target }}
+      previews: ${{ steps.plan.outputs.previews }}
     env:
       ACTION: ${{ inputs.action }}
       STAGE: ${{ inputs.stage }}
       SHA: ${{ inputs.sha }}
       PRODUCTION_STAGE: ${{ inputs.production-stage }}
       REQUESTED_BY: ${{ inputs.requested-by }}
+      NONPROD_GATE: ${{ inputs.nonprod-gate }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Validate and resolve
@@ -96,7 +105,11 @@ jobs:
         run: |
           set -euo pipefail
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run operations from main (got $GITHUB_REF)"; exit 1; }
-          case "$ACTION" in redeploy|rollback|teardown) ;; *) echo "::error::Unknown action '$ACTION'"; exit 1;; esac
+          case "$ACTION" in redeploy|rollback|teardown|rotate-gate-code) ;; *) echo "::error::Unknown action '$ACTION'"; exit 1;; esac
+          if [ "$ACTION" = rotate-gate-code ]; then
+            [ "$STAGE" = staging ] || { echo "::error::rotate-gate-code runs on staging (got $STAGE); previews follow it"; exit 1; }
+            [ "$NONPROD_GATE" = true ] || { echo "::error::rotate-gate-code needs nonprod-gate: true in the app's ops workflow"; exit 1; }
+          fi
           [[ "$STAGE" =~ ^(production|staging|dev-[a-z0-9-]+|pr-[1-9][0-9]*)$ ]] || { echo "::error::Bad stage '$STAGE'"; exit 1; }
           target=nonprod; [ "$STAGE" = "$PRODUCTION_STAGE" ] && target=production
 
@@ -111,7 +124,7 @@ jobs:
           done < <(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=$STAGE&per_page=100" --jq '.[] | select(.payload.sstFoundation == 1) | [.id, .sha] | @tsv')
           ref=""
           case "$ACTION" in
-            redeploy)
+            redeploy|rotate-gate-code)
               ref=$(printf '%s' "$ok" | head -n 1)
               [ -n "$ref" ] || { echo "::error::No successful deployment of $STAGE to redeploy"; exit 1; } ;;
             rollback)
@@ -120,6 +133,26 @@ jobs:
               ref=$SHA ;;
             teardown) ref=$GITHUB_SHA ;;
           esac
+          # rotate-gate-code: live previews and the commit each runs. Per pr-* environment, walk its sst-foundation records
+          # newest first: a teardown (or an inactive record) means it's gone; the first `success` is what's live.
+          previews='[]'
+          if [ "$ACTION" = rotate-gate-code ]; then
+            seen=" "; list=""
+            while IFS=$'\t' read -r env id sha act; do
+              [ -n "$env" ] || continue
+              case "$seen" in *" $env "*) continue ;; esac
+              if [ "$act" = teardown ]; then seen+="$env "; continue; fi
+              state=$(gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses?per_page=1" --jq '.[0].state // ""')
+              case "$state" in
+                success) seen+="$env "; list+="$env"$'\t'"$sha"$'\n' ;;
+                inactive) seen+="$env " ;;
+              esac
+            done < <(gh api --paginate "repos/$GITHUB_REPOSITORY/deployments?per_page=100" \
+              --jq '.[] | select(.payload.sstFoundation == 1 and (.environment | test("^pr-[1-9][0-9]*$"))) | [.environment, .id, .sha, (.payload.action // "deploy")] | @tsv')
+            previews=$(printf '%s' "$list" | jq -Rnc '[inputs | select(length > 0) | split("\t") | {stage: .[0], sha: .[1]}]')
+            echo "Live previews to redeploy after the rotation: $(jq -r 'map(.stage) | join(", ") | if . == "" then "none" else . end' <<< "$previews")"
+          fi
+          echo "previews=$previews" >> "$GITHUB_OUTPUT"
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "target=$target" >> "$GITHUB_OUTPUT"
           { echo "### $ACTION $STAGE"; echo; echo "Commit: \`${ref:0:7}\` · requested by: ${REQUESTED_BY:-unknown} · role: $target"; } >> "$GITHUB_STEP_SUMMARY"
@@ -151,6 +184,16 @@ jobs:
           role-arn: ${{ inputs.role-arn }}
           session-name: sst-foundation-ops
           region: ${{ inputs.aws-region }}
+      # Before anything runs sst (removals too). rotate-gate-code writes the new code first. A teardown doesn't need the
+      # code to exist (allow-missing).
+      - if: inputs.nonprod-gate
+        uses: $/.github/actions/gate-code
+        with:
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: ${{ inputs.stage }}
+          production-stage: ${{ inputs.production-stage }}
+          rotate: ${{ inputs.action == 'rotate-gate-code' }}
+          allow-missing: ${{ inputs.action == 'teardown' }}
       # Start record (in_progress; action = redeploy | rollback | teardown) so consoles show it while it runs.
       - &record-start
         id: record-start
@@ -206,6 +249,66 @@ jobs:
           stage: ${{ inputs.stage }}
           expect-jq: ${{ inputs.smoke-expect-jq }}
           nonprod-token: ${{ secrets.nonprod-token }}
+
+  # rotate-gate-code: after staging rotated and passed its smoke check, redeploy each live preview at the commit it
+  # runs, so it picks up the new hash. Same role and concurrency group as app-ci's preview job.
+  previews:
+    needs: [plan, nonprod]
+    if: inputs.action == 'rotate-gate-code' && needs.plan.outputs.previews != '[]' && needs.plan.outputs.previews != ''
+    runs-on: ubuntu-24.04
+    permissions: *op-permissions
+    strategy:
+      fail-fast: false
+      matrix:
+        preview: ${{ fromJSON(needs.plan.outputs.previews) }}
+    concurrency:
+      group: deploy-${{ matrix.preview.stage }}
+      cancel-in-progress: false
+    steps:
+      - uses: $/.github/actions/setup
+        with:
+          ref: ${{ matrix.preview.sha }}
+          node-version: ${{ inputs.node-version }}
+      - uses: $/.github/actions/aws-login
+        with:
+          role-arn: ${{ inputs.role-arn }}
+          session-name: sst-foundation-ops-preview
+          region: ${{ inputs.aws-region }}
+      - uses: $/.github/actions/gate-code
+        with:
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: ${{ matrix.preview.stage }}
+          production-stage: ${{ inputs.production-stage }}
+      - id: record-start
+        uses: $/.github/actions/record-start
+        with:
+          action: redeploy
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: ${{ matrix.preview.stage }}
+          region: ${{ inputs.aws-region }}
+          sha: ${{ matrix.preview.sha }}
+      - id: deploy
+        uses: $/.github/actions/sst-deploy
+        with:
+          stage: ${{ matrix.preview.stage }}
+          url-output: ${{ inputs.smoke-url-output }}
+          site-url-output: ${{ inputs.site-url-output }}
+      - if: always() && steps.deploy.outcome != 'skipped' && steps.deploy.outcome != ''
+        uses: $/.github/actions/record-outcome
+        with:
+          outcome: ${{ steps.deploy.outcome }}
+          deployment-id: ${{ steps.record-start.outputs.id }}
+          action: redeploy
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: ${{ matrix.preview.stage }}
+          region: ${{ inputs.aws-region }}
+          sha: ${{ matrix.preview.sha }}
+          site-url-output: ${{ inputs.site-url-output }}
+      - uses: $/.github/actions/smoke
+        with:
+          url: ${{ steps.deploy.outputs.url }}
+          stage: ${{ matrix.preview.stage }}
+          expect-jq: ${{ inputs.smoke-expect-jq }}
 
   production:
     needs: plan

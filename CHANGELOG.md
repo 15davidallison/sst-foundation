@@ -4,6 +4,31 @@ Release notes per released version (not per commit). Apps pin a tag; read the en
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.10.0
+
+Unreleased. The non-prod gate code moves to one copy in SSM, with a rotation action. Opt-in; no breaking changes.
+
+Upgrade (per app, after its non-prod deploy role can read and write `/qa/<app>/nonprod-gate-token`, see docs/usage.md):
+1. Bump `uses:` (and the npm dependency) to `v0.10.0`. Add `nonprod-gate: true` to the `app-ci.yml`, `app-ops.yml` and
+   `preview-cleanup.yml` calls, and `rotate-gate-code` to `ops.yml`'s action choices.
+2. In `sst.config.ts`, replace `new sst.Secret("NonprodGateTokenSha256").value.apply(nonprodGateInjection)` with
+   `nonprodGateInjection(nonprodGateHashFromEnv())`.
+3. If `/qa/<app>/nonprod-gate-token` doesn't exist yet, run ops `rotate-gate-code` on `staging` once after merging
+   (staging's deploy on merge fails until it exists).
+4. Remove `nonprod-token: ${{ secrets.NONPROD_GATE_TOKEN }}` from the calls; then delete the repo secret and the
+   `NonprodGateTokenSha256` SST secret.
+
+- New block `gate-code`: reads the code from SSM (or writes a new one first), masks it, exports `NONPROD_GATE_TOKEN`
+  and `NONPROD_GATE_TOKEN_SHA256` to the job. Never prints it; masks each line of a malformed multi-line value.
+- New `nonprodGateHashFromEnv()`: the hash for `nonprodGateInjection`, from the environment (not via Pulumi, which
+  would keep the plain code in state).
+- `app-ci.yml`: input `nonprod-gate`. Non-prod deploys read the code first; non-prod smoke jobs log in with `role-arn`
+  only to read it (`id-token: write` on those jobs). The `nonprod-token` secret is deprecated.
+- `app-ops.yml`: action `rotate-gate-code` (staging only): new code, redeploy staging, smoke, then redeploy every live
+  preview. Input `nonprod-gate`; teardown reads the code too (a missing one is fine).
+- `preview-cleanup.yml`: input `nonprod-gate`.
+- `smoke`: sends the code a `gate-code` step exported, before `nonprod-token`; the smoke command gets it as `NONPROD_TOKEN`.
+
 ## v0.9.0
 
 Released 2026-11-27. Preview TTL is now 24 hours. No breaking changes.

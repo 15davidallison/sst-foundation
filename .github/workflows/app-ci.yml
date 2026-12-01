@@ -17,7 +17,8 @@
 # the main-branch one). `deploy-production` declares `environment: production`, so its subject is
 # `...:environment:production`, and it reads the role from the environment variable
 # AWS_DEPLOY_ROLE_ARN_PRODUCTION (environment variables are visible only to a job that names the environment,
-# so the caller cannot pass it in). Smoke jobs get no AWS credentials at all.
+# so the caller cannot pass it in). Smoke jobs get no AWS credentials, except with `nonprod-gate: true`: then the
+# non-prod smoke jobs log in with `role-arn` only to read the gate code from SSM (production smoke never does).
 # Customize by: (1) inputs below, (2) adding your own jobs next to the `ci` job (use `needs: ci`), or (3) writing
 # your own workflow from the same building blocks (composite actions in .github/actions/, see docs/usage.md).
 #
@@ -96,9 +97,16 @@ on:
         description: Stage deployed after staging passes its smoke tests (normally `production`). Empty = no production job.
         type: string
         default: ""
+      nonprod-gate:
+        description: >-
+          Non-prod stages are gated with the code in SSM /qa/<app-name>/nonprod-gate-token (offering runbook 12): read
+          before every non-prod deploy (sst.config.ts uses nonprodGateHashFromEnv) and sent by non-prod smoke checks.
+          Replaces the `nonprod-token` secret and the NonprodGateTokenSha256 SST secret. Needs `role-arn`.
+        type: boolean
+        default: false
     secrets:
       nonprod-token:
-        description: Token for the CloudFront non-prod gate (sst-foundation nonprodGateInjection). Sent as x-nonprod-token by non-production smoke checks only.
+        description: "Deprecated (use nonprod-gate): token for the CloudFront non-prod gate, sent as x-nonprod-token by non-production smoke checks only."
         required: false
 
 permissions:
@@ -144,6 +152,12 @@ jobs:
           role-arn: ${{ inputs.role-arn }}
           session-name: sst-foundation-deploy
           region: ${{ inputs.aws-region }}
+      - if: inputs.nonprod-gate
+        uses: $/.github/actions/gate-code
+        with:
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: ${{ inputs.deploy-stage }}
+          production-stage: ${{ inputs.production-stage }}
       # Start record (in_progress) right away, so consoles show the deploy while it runs; the outcome is posted to it.
       - id: record-start
         uses: $/.github/actions/record-start
@@ -201,6 +215,12 @@ jobs:
           role-arn: ${{ inputs.role-arn }}
           session-name: sst-foundation-preview
           region: ${{ inputs.aws-region }}
+      - if: inputs.nonprod-gate
+        uses: $/.github/actions/gate-code
+        with:
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: pr-${{ github.event.number }}
+          production-stage: ${{ inputs.production-stage }}
       - id: record-start
         uses: $/.github/actions/record-start
         with:
@@ -242,9 +262,22 @@ jobs:
     runs-on: *runner
     permissions:
       contents: read
+      id-token: write # nonprod-gate only: read the gate code
       pull-requests: write # sticky preview comment (skipped when preview-comment is false)
     steps:
       - *setup
+      - if: inputs.nonprod-gate
+        uses: $/.github/actions/aws-login
+        with:
+          role-arn: ${{ inputs.role-arn }}
+          session-name: sst-foundation-smoke-preview
+          region: ${{ inputs.aws-region }}
+      - if: inputs.nonprod-gate
+        uses: $/.github/actions/gate-code
+        with:
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: pr-${{ github.event.number }}
+          production-stage: ${{ inputs.production-stage }}
       - uses: $/.github/actions/smoke
         with:
           url: ${{ needs.preview.outputs.url }}
@@ -267,15 +300,28 @@ jobs:
           if [ -n "$id" ]; then gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -f body="$body" > /dev/null
           else gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" > /dev/null; fi
 
-  # Runs with no AWS credentials. Always runs after a deploy (steps skip inside), so `needs` below never
-  # sees a skipped job.
+  # Runs with no AWS credentials unless nonprod-gate (then only to read the gate code). Always runs after a deploy
+  # (steps skip inside), so `needs` below never sees a skipped job.
   smoke:
     needs: deploy
     runs-on: *runner
     permissions:
       contents: read
+      id-token: write # nonprod-gate only: read the gate code
     steps:
       - *setup
+      - if: inputs.nonprod-gate
+        uses: $/.github/actions/aws-login
+        with:
+          role-arn: ${{ inputs.role-arn }}
+          session-name: sst-foundation-smoke
+          region: ${{ inputs.aws-region }}
+      - if: inputs.nonprod-gate
+        uses: $/.github/actions/gate-code
+        with:
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: ${{ inputs.deploy-stage }}
+          production-stage: ${{ inputs.production-stage }}
       - uses: $/.github/actions/smoke
         with:
           url: ${{ needs.deploy.outputs.url }}
