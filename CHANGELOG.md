@@ -4,6 +4,17 @@ Release notes per released version (not per commit). Apps pin a tag; read the en
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.10.2
+
+Unreleased. Fix: smoke checks fail too early after the CloudFront gate changes. No breaking changes.
+
+Upgrade: bump `uses:` (and the npm dependency) to `v0.10.2`.
+
+- `smoke` retries a non-200 answer every 10 s for up to `wait-seconds` (new input, default 180). Before, it checked
+  once (curl's `--retry` covers network errors, not a 401), so the first successful rotation (donut-nook ops run
+  after v0.10.1) wrote the new code and redeployed staging, then failed its smoke with 401: the edge still ran the old
+  gate. Staging accepted the new code a minute later.
+
 ## v0.10.1
 
 Unreleased. Fix: `rotate-gate-code` failed before writing anything. No input changes.

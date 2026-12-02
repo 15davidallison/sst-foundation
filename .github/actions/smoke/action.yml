@@ -12,6 +12,12 @@ inputs:
   command:
     description: Extra smoke test (e.g. `npm run smoke`); needs the repo set up
     default: ""
+  wait-seconds:
+    description: >-
+      Keep retrying a non-200 answer for up to this long (every 10 s). A changed CloudFront gate (a rotated code, or any
+      deploy that updates the edge function) takes a while to reach every edge location, and until then the old one
+      answers, e.g. 401 to the new code.
+    default: "180"
   nonprod-token:
     description: >-
       Sent as x-nonprod-token (non-production stages behind the CloudFront gate only). A code exported by a
@@ -25,6 +31,7 @@ runs:
       env:
         SMOKE_URL: ${{ inputs.url }}
         SMOKE_EXPECT_JQ: ${{ inputs.expect-jq }}
+        SMOKE_WAIT_SECONDS: ${{ inputs.wait-seconds }}
         NONPROD_TOKEN: ${{ inputs.nonprod-token }}
       run: |
         set -euo pipefail
@@ -32,9 +39,15 @@ runs:
         if [ -z "$SMOKE_URL" ]; then echo "No smoke URL configured; skipping"; exit 0; fi
         hdr=()
         if [ -n "$NONPROD_TOKEN" ]; then hdr=(-H "x-nonprod-token: $NONPROD_TOKEN"); fi
-        code=$(curl -sS -o "$RUNNER_TEMP/smoke-body.json" -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "${hdr[@]}" "$SMOKE_URL")
-        echo "HTTP $code"
-        test "$code" = "200"
+        # curl's --retry covers network errors only; a 401 or 5xx is an answer, so retry those here until the deadline.
+        deadline=$(( $(date +%s) + ${SMOKE_WAIT_SECONDS:-180} ))
+        while :; do
+          code=$(curl -sS -o "$RUNNER_TEMP/smoke-body.json" -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors "${hdr[@]}" "$SMOKE_URL" || true)
+          echo "HTTP $code"
+          [ "$code" = "200" ] && break
+          if [ "$(date +%s)" -ge "$deadline" ]; then echo "::error::$SMOKE_URL answered $code (expected 200) for ${SMOKE_WAIT_SECONDS:-180} s"; exit 1; fi
+          sleep 10
+        done
         if [ -n "$SMOKE_EXPECT_JQ" ]; then jq -e "$SMOKE_EXPECT_JQ" "$RUNNER_TEMP/smoke-body.json" > /dev/null; fi
     - name: Smoke command
       if: inputs.command != ''
