@@ -1,12 +1,14 @@
 # Changelog
 
 Release notes per released version (not per commit). Apps pin a tag; read the entry before upgrading.
+Each entry is written as it goes out: its heading is the tag and the release date, `## vX.Y.Z (YYYY-MM-DD)`, in the
+same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entries.
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
-## v0.10.3
+## v0.10.3 (2026-12-01)
 
-Unreleased. Fix: previews failed when the base stage (staging) has no secrets at all. No input changes.
+Fix: previews failed when the base stage (staging) has no secrets at all. No input changes.
 
 Upgrade: bump `uses:` (and the npm dependency) to `v0.10.3`.
 
@@ -14,9 +16,9 @@ Upgrade: bump `uses:` (and the npm dependency) to `v0.10.3`.
   preview before its deploy (donut-nook pr-40, after its last secret was removed). That now copies nothing and goes on.
   Any other listing failure still stops the copy, and only SST's error lines are shown.
 
-## v0.10.2
+## v0.10.2 (2026-12-01)
 
-Unreleased. Fix: smoke checks fail too early after the CloudFront gate changes. No breaking changes.
+Fix: smoke checks fail too early after the CloudFront gate changes. No breaking changes.
 
 Upgrade: bump `uses:` (and the npm dependency) to `v0.10.2`.
 
@@ -25,9 +27,9 @@ Upgrade: bump `uses:` (and the npm dependency) to `v0.10.2`.
   after v0.10.1) wrote the new code and redeployed staging, then failed its smoke with 401: the edge still ran the old
   gate. Staging accepted the new code a minute later.
 
-## v0.10.1
+## v0.10.1 (2026-12-01)
 
-Unreleased. Fix: `rotate-gate-code` failed before writing anything. No input changes.
+Fix: `rotate-gate-code` failed before writing anything. No input changes.
 
 Upgrade: bump `uses:` (and the npm dependency) to `v0.10.1`.
 
@@ -36,9 +38,9 @@ Upgrade: bump `uses:` (and the npm dependency) to `v0.10.1`.
   2.37.9). It now writes the request to a private (0600) temp file under `RUNNER_TEMP` and removes it right after. The
   code is still never on a command line or in the log. The failed rotation changed nothing: the old code kept working.
 
-## v0.10.0
+## v0.10.0 (2026-12-01)
 
-Unreleased. The non-prod gate code moves to one copy in SSM, with a rotation action. Opt-in; no breaking changes.
+The non-prod gate code moves to one copy in SSM, with a rotation action. Opt-in; no breaking changes.
 
 Upgrade (per app, after its non-prod deploy role can read and write `/qa/<app>/nonprod-gate-token`, see docs/usage.md):
 1. Bump `uses:` (and the npm dependency) to `v0.10.0`. Add `nonprod-gate: true` to the `app-ci.yml`, `app-ops.yml` and
@@ -61,7 +63,7 @@ Upgrade (per app, after its non-prod deploy role can read and write `/qa/<app>/n
 - `preview-cleanup.yml`: input `nonprod-gate`.
 - `smoke`: sends the code a `gate-code` step exported, before `nonprod-token`; the smoke command gets it as `NONPROD_TOKEN`.
 
-## v0.9.0
+## v0.9.0 (2026-11-27)
 
 Released 2026-11-27. Preview TTL is now 24 hours. No breaking changes.
 
@@ -72,7 +74,7 @@ Upgrade: bump `uses:` (and the npm dependency) to `v0.9.0`. Apps that pass their
 - The preview PR comment links the site (`site-url-output`), not the smoke check's URL. Before, apps whose smoke check hits a health endpoint (e.g. `/api`) got that endpoint as the preview link.
 - The example sweep schedule is hourly (`0 * * * *`); a 15-minute sweep is wasted work with a 24 h TTL. Existing `*/15` schedules still work.
 
-## v0.8.0
+## v0.8.0 (2026-11-24)
 
 Released 2026-11-24. **Security fix** for previews. No input changes.
 
@@ -89,7 +91,7 @@ decode in your app.
 - New block `copy-secrets` (`from`, `to`, `production-stage`): the same copy, usable in your own jobs. Refuses a
   production stage as `from`.
 
-## v0.7.0
+## v0.7.0 (2026-11-23)
 
 Released 2026-11-23. Account stages. No breaking changes for existing apps.
 
@@ -100,7 +102,7 @@ Upgrade: bump `uses:` (and the npm dependency) to `v0.7.0`.
 - Exported `ACCOUNT_STAGE` (the stage pattern) and the `AccountStageMap` type.
 - `app-ops.yml` still accepts only `production`, `staging`, `dev-<name>` and `pr-<n>`.
 
-## v0.6.0
+## v0.6.0 (2026-11-23)
 
 Released 2026-11-23 (tested as v0.6.0-rc.1). CI building blocks. No breaking changes: same inputs, jobs, check names, permissions, OIDC subjects, concurrency groups and deployment records as v0.5.0.
 
@@ -111,7 +113,7 @@ Upgrade: bump `uses:` (and the npm dependency) to `v0.6.0`.
 - The missing-secret error (previews) now names the stage generically ("pr-12 needs secret value(s) that are not set on staging: ...").
 - The smoke check writes the response body to `$RUNNER_TEMP/smoke-body.json` instead of `body.json` in the workspace. Only matters if your `smoke-command` read that file.
 
-## v0.5.0
+## v0.5.0 (2026-11-22)
 
 Released 2026-11-23 (tested as v0.5.0-rc.1 to rc.4). Deployment records and operations (redeploy, rollback, teardown).
 
@@ -126,7 +128,7 @@ Released 2026-11-23 (tested as v0.5.0-rc.1 to rc.4). Deployment records and oper
 - New `app-ops.yml`: `redeploy`, `rollback` (only to a commit with a successful deployment on that stage), `teardown` (production keeps stateful resources; records an explicit `teardown` deployment, so consoles never infer "torn down" from an `inactive` status, which GitHub can also set by itself). Validates inputs before assuming any role; same roles, trust and concurrency groups as `app-ci.yml`.
 - `foundationApp`: `SST_FOUNDATION_TEARDOWN=<app>/production` lifts `protect` for that app's production only (`removal` stays `retain`). Exported `TEARDOWN_OVERRIDE_VAR`, `teardownOverride(app, stage, environ)`.
 
-## v0.4.0
+## v0.4.0 (2026-11-17)
 
 Released 2026-11-17. Preview stages and the non-prod CloudFront gate.
 
@@ -147,7 +149,7 @@ Non-prod edge (library):
 
 Verified and not verified: see `docs/usage.md`, Verification status.
 
-## v0.3.0
+## v0.3.0 (2026-11-17)
 
 Released 2026-11-17. Release pipeline in `app-ci.yml`; backwards compatible (no `production-stage` = same behaviour as v0.2.x, except the smoke check now runs in its own job).
 - On push to `main`: `deploy` (first stage) -> `smoke` -> `deploy-production` -> `smoke-production`. A failed smoke stops the run.
@@ -157,7 +159,7 @@ Released 2026-11-17. Release pipeline in `app-ci.yml`; backwards compatible (no 
 - Verified on a real run (staging -> smoke -> production -> smoke) and with negative tests; see `docs/usage.md`, Verification status.
 - Upgrade: bump the `uses:` tag to `v0.3.0`. To add production, set `production-stage: production` and give your production role a trust on the `production` GitHub environment (see the offering runbook linked in usage.md).
 
-## v0.2.1
+## v0.2.1 (2026-11-16)
 
 Released 2026-11-16. Documentation only; no code or workflow changes, so upgrading is optional.
 - New troubleshooting section: SST's "Unexpected error" on an unknown stage, the `AWS_PROFILE` guard,
@@ -165,7 +167,7 @@ Released 2026-11-16. Documentation only; no code or workflow changes, so upgradi
 - New verification status: `defaultTags` confirmed on a real deploy; `allowedAccountIds` enforcement
   still unverified.
 
-## v0.2.0
+## v0.2.0 (2026-11-16)
 
 Released 2026-11-16.
 
