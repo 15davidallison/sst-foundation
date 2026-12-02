@@ -6,6 +6,18 @@ same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entr
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.10.4 (2026-12-02)
+
+Fix: a quick second push could leave a preview stage locked. No input changes.
+
+Upgrade: bump `uses:` (and the npm dependency) to `v0.10.4`.
+
+- The preview job's concurrency no longer cancels a deploy in progress. Cancelling one partway left SST's lock on
+  `pr-<n>`, and every later preview failed with "A concurrent update was detected on the app" until someone ran
+  `sst unlock` (donut-nook pr-40). Now a newer push waits for the running deploy to finish, and GitHub keeps only the
+  newest waiting run, so pushes in a row still end with one deploy of the latest commit. A push lands on the preview a
+  few minutes later than before when one is already deploying.
+
 ## v0.10.3 (2026-12-01)
 
 Fix: previews failed when the base stage (staging) has no secrets at all. No input changes.

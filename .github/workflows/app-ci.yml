@@ -200,7 +200,10 @@ jobs:
       deployments: write # deployment record (version, URL, account) for consoles
     concurrency:
       group: deploy-pr-${{ github.event.number }}
-      cancel-in-progress: true # a newer push supersedes; an interrupted preview is disposable
+      # Never cancel a running preview deploy: cancelling one mid-deploy leaves SST's lock on the stage, and every later
+      # deploy then fails with "A concurrent update was detected" until someone runs `sst unlock` (donut-nook pr-40,
+      # 2026-12-02). A newer push waits for the running deploy; GitHub keeps only the newest waiting run per group.
+      cancel-in-progress: false
     outputs:
       url: ${{ steps.deploy.outputs.url }}
       site: ${{ steps.deploy.outputs.site }}
