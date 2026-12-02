@@ -18,9 +18,15 @@ if [ "${ROTATE:-false}" = true ]; then
   NEW_CODE=$(openssl rand -hex 32)
   echo "::add-mask::$NEW_CODE"
   export NEW_CODE PARAM="$param" DESCRIPTION="$APP non-prod CloudFront gate code (sst-foundation gate-code; rotate with ops)"
-  version=$(jq -n '{Name: env.PARAM, Value: env.NEW_CODE, Type: "SecureString", Overwrite: true, Description: env.DESCRIPTION}' \
-    | aws ssm put-parameter --cli-input-json file:///dev/stdin --query Version --output text)
+  # The request goes through a private temp file, removed right after: the AWS CLI reads nothing from
+  # `file:///dev/stdin` on the runner ("Invalid JSON received", v0.10.0's first rotation), and a value on the command
+  # line would be visible to other processes.
+  req=$(umask 077 && mktemp "$tmp/gate-put.XXXXXX")
+  trap 'rm -f "$req"' EXIT
+  jq -n '{Name: env.PARAM, Value: env.NEW_CODE, Type: "SecureString", Overwrite: true, Description: env.DESCRIPTION}' > "$req"
   unset NEW_CODE
+  version=$(aws ssm put-parameter --cli-input-json "file://$req" --query Version --output text)
+  rm -f "$req"
   aws ssm add-tags-to-resource --resource-type Parameter --resource-id "$param" \
     --tags "Key=app,Value=$APP" Key=env,Value=nonprod Key=managed-by,Value=sst-foundation
   echo "Wrote a new gate code to $param (version $version)"

@@ -4,6 +4,17 @@ Release notes per released version (not per commit). Apps pin a tag; read the en
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.10.1
+
+Unreleased. Fix: `rotate-gate-code` failed before writing anything. No input changes.
+
+Upgrade: bump `uses:` (and the npm dependency) to `v0.10.1`.
+
+- `gate-code` (rotation) passed the new code to `aws ssm put-parameter` through `file:///dev/stdin`, which the AWS CLI
+  v2 reads as empty ("Error parsing parameter 'cli-input-json': Invalid JSON received"; reproduced with aws-cli
+  2.37.9). It now writes the request to a private (0600) temp file under `RUNNER_TEMP` and removes it right after. The
+  code is still never on a command line or in the log. The failed rotation changed nothing: the old code kept working.
+
 ## v0.10.0
 
 Unreleased. The non-prod gate code moves to one copy in SSM, with a rotation action. Opt-in; no breaking changes.
