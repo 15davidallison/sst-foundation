@@ -14,7 +14,18 @@ f="$(mktemp "$tmp/preview-secrets.XXXXXX")"
 log="$(mktemp "$tmp/preview-secrets-load.XXXXXX")"
 trap 'rm -f "$f" "$log"' EXIT
 
-npx sst secret list --stage "$BASE_STAGE" > "$f"
+# A base stage with no secrets at all makes `sst secret list` fail with "No secrets found" (donut-nook pr-40, run
+# 46828424793, after its last secret was removed): nothing to copy, not an error. Any other failure stops the copy and
+# shows only SST's error lines (never the listing).
+if ! npx sst secret list --stage "$BASE_STAGE" > "$f" 2> "$log"; then
+  if grep -q "No secrets found" "$f" "$log"; then
+    echo "Base stage $BASE_STAGE has no secrets"
+    exit 0
+  fi
+  echo "::error::Listing secrets on $BASE_STAGE failed:"
+  grep -h -E '✕|[Ee]rror' "$log" || true
+  exit 1
+fi
 if ! grep -q '[^[:space:]]' "$f"; then
   echo "Base stage $BASE_STAGE has no secret values"
   exit 0

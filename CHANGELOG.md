@@ -4,6 +4,16 @@ Release notes per released version (not per commit). Apps pin a tag; read the en
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.10.3
+
+Unreleased. Fix: previews failed when the base stage (staging) has no secrets at all. No input changes.
+
+Upgrade: bump `uses:` (and the npm dependency) to `v0.10.3`.
+
+- `copy-secrets`: `sst secret list` exits 1 with "No secrets found" on a stage with no secrets, which stopped the
+  preview before its deploy (donut-nook pr-40, after its last secret was removed). That now copies nothing and goes on.
+  Any other listing failure still stops the copy, and only SST's error lines are shown.
+
 ## v0.10.2
 
 Unreleased. Fix: smoke checks fail too early after the CloudFront gate changes. No breaking changes.

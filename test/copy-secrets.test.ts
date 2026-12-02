@@ -9,14 +9,16 @@ import { it } from "node:test";
 // The point: no secret value may ever reach the job log (offering run 45499115820 printed a line of a PEM key).
 const script = new URL("../.github/actions/copy-secrets/copy.sh", import.meta.url).pathname;
 
-function run(listOutput: string, loadFails = false) {
+function run(listOutput: string, loadFails = false, listFails?: { to: "stdout" | "stderr"; message: string }) {
   const dir = mkdtempSync(join(tmpdir(), "copy-secrets-"));
   writeFileSync(join(dir, "list.txt"), listOutput);
   // load echoes "✓ Setting <line before =>" for every line, as SST does, and copies the file so the test can see it.
   writeFileSync(
     join(dir, "npx"),
     `#!/usr/bin/env bash
-if [ "$3" = list ]; then cat "${dir}/list.txt"; exit 0; fi
+if [ "$3" = list ]; then ${
+    listFails ? `echo "✕  ${listFails.message}" ${listFails.to === "stderr" ? ">&2" : ""}; exit 1` : `cat "${dir}/list.txt"; exit 0`
+  }; fi
 if [ "$3" = load ]; then
   cp "$6" "${dir}/loaded.txt"
   while IFS= read -r l; do echo "✓  Setting \${l%%=*}"; done < "$6"
@@ -67,4 +69,20 @@ it("on a failed load shows SST's error lines, not its per-secret output", () => 
   assert.equal(r.status, 1);
   assert.match(r.log, /Could not set secret/);
   assert.doesNotMatch(r.log, /fake-123|AppId|Setting/);
+});
+
+it("a base stage with no secrets at all (SST: \"No secrets found\", exit 1) is nothing to copy", () => {
+  for (const to of ["stdout", "stderr"] as const) {
+    const r = run("", false, { to, message: "No secrets found" });
+    assert.equal(r.status, 0, `${to}: ${r.log}`);
+    assert.equal(r.loaded, null);
+    assert.match(r.log, /Base stage staging has no secrets/);
+  }
+});
+
+it("any other listing failure stops the copy and shows only SST's error line", () => {
+  const r = run("", false, { to: "stderr", message: "Access denied reading the state bucket" });
+  assert.equal(r.status, 1);
+  assert.equal(r.loaded, null);
+  assert.match(r.log, /Listing secrets on staging failed:\n.*Access denied/);
 });
