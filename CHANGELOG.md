@@ -6,6 +6,19 @@ same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entr
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.11.0 (2026-12-08)
+
+New: default web addresses under `opinionatedsoftware.org` (offering runbook 14). No change for apps that don't use it.
+
+Upgrade: bump `uses:` (and the npm dependency) to `v0.11.0`; to use the addresses, see below.
+
+- `appHost(app, stage)`: production at `<app>.opinionatedsoftware.org`, every other stage at
+  `<stage>.<app>.opinionatedsoftware.org`. Refuses account stages and names that aren't DNS labels.
+- `appDomain({ app, stage, zoneId, certificateArn })`: the Router `domain` inputs for a stage. The zone and the shared
+  us-east-1 certificate come from locksmith (outputs `zoneIds` / `certificates` of the app account's stage):
+  `domain: { name: d.name, cert: d.certificateArn, dns: sst.aws.dns({ zone: d.zoneId }) }`. The app's deploy roles
+  need Route 53 record rights for their own names only and no certificate requests.
+
 ## v0.10.4 (2026-12-02)
 
 Fix: a quick second push could leave a preview stage locked. No input changes.
