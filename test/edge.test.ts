@@ -13,7 +13,7 @@ test("edge names carry the app-stage prefix and fit CloudFront's limit", () => {
   assert.notEqual(long, edgeResourceName("donut-nook", "staging", `${"A".repeat(79)}B`));
 });
 
-test("applyEdgeNaming names Functions and KeyValueStores, keeps explicit names", () => {
+test("applyEdgeNaming names Functions and KeyValueStores; keeps only names with the app-stage prefix", () => {
   const cbs = new Map<unknown, (args: { name?: string }, opts: unknown, name: string) => void>();
   const Fn = class {};
   const Kvs = class {};
@@ -27,9 +27,22 @@ test("applyEdgeNaming names Functions and KeyValueStores, keeps explicit names",
   const a: { name?: string } = {};
   cbs.get(Fn)?.(a, {}, "RouterFn");
   assert.equal(a.name, "donut-nook-staging-RouterFn");
-  const b = { name: "explicit" };
+  const b = { name: "donut-nook-staging-explicit" };
   cbs.get(Kvs)?.(b, {}, "Kv");
-  assert.equal(b.name, "explicit");
+  assert.equal(b.name, "donut-nook-staging-explicit");
+  // SST's own truncated name (Router redirects): replaced, so the deploy role's prefix scoping covers it.
+  const d = { name: "don-staging-EdgeCdnRedirectCloudfrontFunctionRequest-kfrzhbno" };
+  cbs.get(Fn)?.(d, {}, "EdgeCdnRedirectCloudfrontFunctionRequest");
+  assert.equal(d.name, "donut-nook-staging-EdgeCdnRedirectCloudfrontFunctionRequest");
+  // Another app's or stage's prefix is not ours either.
+  const e = { name: "donut-nook-production-Fn" };
+  cbs.get(Fn)?.(e, {}, "Fn");
+  assert.equal(e.name, "donut-nook-staging-Fn");
+  // An Output can't be inspected: left alone.
+  const out = {};
+  const f = { name: out };
+  cbs.get(Fn)?.(f as unknown as { name?: string }, {}, "Fn");
+  assert.equal(f.name, out);
   const c: { name?: string } = {};
   cbs.get(Cp)?.(c, {}, "EdgeServerCachePolicy");
   assert.equal(c.name, "donut-nook-staging-EdgeServerCachePolicy");
