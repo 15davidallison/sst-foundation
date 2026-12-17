@@ -31,8 +31,8 @@ export interface EdgeNamingDeps {
  * only update, publish or delete edge resources with their own stage's prefix. Call it first thing in `run()`:
  *   applyEdgeNaming({ transform: $transform, cloudfront: aws.cloudfront, app: $app.name, stage: $app.stage });
  * A name that already has the prefix is kept. Any other name is replaced, including one a component set itself: SST
- * names some functions explicitly with its own truncation, which can cut the app name short (portfolio's production
- * www. redirect became `por-production-…`, and the production role could not publish it). A name that is not a plain
+ * names some functions explicitly with its own truncation, which can cut a long app name short (a Router's redirect
+ * function can come out as `<first letters>-<stage>-…`, outside the deploy role's scope). A name that is not a plain
  * string (a Pulumi Output) can't be checked here and is left alone.
  */
 export function applyEdgeNaming(deps: EdgeNamingDeps): void {

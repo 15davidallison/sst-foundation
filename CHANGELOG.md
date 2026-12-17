@@ -14,9 +14,9 @@ Upgrade: bump `uses:` (and the npm dependency) to `v0.11.1`.
 
 - `applyEdgeNaming` now also renames edge resources (CloudFront Functions, KeyValueStores, cache policies) whose name
   a component set itself, when that name lacks the `<app>-<stage>-` prefix. SST names the redirect function
-  explicitly and truncated portfolio's to `por-production-…`, outside the production deploy role's
-  `portfolio-production-*` scope, so PublishFunction was denied. Names that already carry the prefix are unchanged;
-  a resource with an unprefixed name is replaced (new name) on the next deploy.
+  explicitly and, for a long app name, cuts the app part down to its first letters. That puts the function outside a
+  deploy role scoped to `<app>-<stage>-*`, so PublishFunction is denied. Names that already carry the prefix are
+  unchanged; a resource with an unprefixed name is replaced (new name) on the next deploy.
 
 ## v0.11.0 (2026-12-08)
 
