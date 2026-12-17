@@ -27,16 +27,21 @@ export interface EdgeNamingDeps {
 }
 
 /**
- * Give every CloudFront Function, KeyValueStore and cache policy a `<app>-<stage>-` name. SST auto-names them
- * otherwise, and the non-prod deploy role can only update or delete edge resources with its own
- * stage prefixes. Call it first thing in `run()`:
+ * Give every CloudFront Function, KeyValueStore and cache policy a `<app>-<stage>-` name, since the deploy roles can
+ * only update, publish or delete edge resources with their own stage's prefix. Call it first thing in `run()`:
  *   applyEdgeNaming({ transform: $transform, cloudfront: aws.cloudfront, app: $app.name, stage: $app.stage });
- * Explicit names set by a component are left alone.
+ * A name that already has the prefix is kept. Any other name is replaced, including one a component set itself: SST
+ * names some functions explicitly with its own truncation, which can cut a long app name short (a Router's redirect
+ * function can come out as `<first letters>-<stage>-…`, outside the deploy role's scope). A name that is not a plain
+ * string (a Pulumi Output) can't be checked here and is left alone.
  */
 export function applyEdgeNaming(deps: EdgeNamingDeps): void {
+  const prefix = `${deps.app}-${deps.stage}-`;
   for (const resource of [deps.cloudfront.Function, deps.cloudfront.KeyValueStore, deps.cloudfront.CachePolicy]) {
     deps.transform(resource, (args, _opts, name) => {
-      args.name ??= edgeResourceName(deps.app, deps.stage, name);
+      if (args.name === undefined || (typeof args.name === "string" && !args.name.startsWith(prefix))) {
+        args.name = edgeResourceName(deps.app, deps.stage, name);
+      }
     });
   }
 }
