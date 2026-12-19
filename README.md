@@ -13,7 +13,7 @@ them per app.
   redeploy. Deploys are pinned to the expected account and refuse a mismatching `AWS_PROFILE`.
 - **Default CI/CD** as a reusable GitHub Actions workflow: lint, typecheck, test, OIDC deploy (no stored
   AWS keys), smoke check. Customizable per app.
-- **Versioned.** Apps pin a git tag and upgrade one at a time. See [CHANGELOG.md](CHANGELOG.md).
+- **Versioned.** Apps pin an exact npm version (and the same git tag for the workflows) and upgrade one at a time. See [CHANGELOG.md](CHANGELOG.md).
 
 Detailed options, troubleshooting and verification status: [docs/usage.md](docs/usage.md).
 
@@ -21,19 +21,19 @@ Detailed options, troubleshooting and verification status: [docs/usage.md](docs/
 
 Prerequisites: an SST v4 app, a GitHub repo, and an AWS account with a GitHub OIDC deploy role.
 
-1. Install, pinned to a release tag:
+1. Install, pinned to an exact version:
 
    ```
-   npm i --save-exact github:15davidallison/sst-foundation#v0.4.0
+   npm i --save-exact @opinionatedsoftware/sst-foundation
    ```
 
-   Also set `"allowImportingTsExtensions": true` in your `tsconfig.json`. The package ships TypeScript
-   source, and your typecheck reads it.
+   It's published to npm from this repo's tags (compiled JavaScript and type declarations, with provenance). Pin the
+   workflows (`uses: …@vX.Y.Z`) to the same version.
 
 2. Declare where stages deploy, in `accounts.ts`:
 
    ```ts
-   import type { AccountMap } from "sst-foundation";
+   import type { AccountMap } from "@opinionatedsoftware/sst-foundation";
 
    export const accounts: AccountMap = {
      production: { account: "123456789012", profile: "acme-power", region: "us-west-2" },
@@ -49,7 +49,7 @@ Prerequisites: an SST v4 app, a GitHub repo, and an AWS account with a GitHub OI
    // SST forbids top-level imports in this file, so import dynamically inside the functions.
    export default $config({
      app: async (input) => {
-       const { foundationApp } = await import("sst-foundation");
+       const { foundationApp } = await import("@opinionatedsoftware/sst-foundation");
        const { accounts } = await import("./accounts");
        return foundationApp({ name: "acme-site", client: "acme", accounts }, input);
      },
@@ -100,11 +100,12 @@ Prerequisites: an SST v4 app, a GitHub repo, and an AWS account with a GitHub OI
 
 ## Handing an app off (eject)
 
-sst-foundation ships plain TypeScript source with no build step, no runtime dependencies and no network
-calls, so an app can drop it without a rewrite:
+sst-foundation's package includes its TypeScript source, makes no network calls, and depends only on doorman (for
+the sign-in entry points), so an app can drop it without a rewrite:
 
-1. Copy `node_modules/sst-foundation/src` into the app (for example `infra/foundation/`).
-2. Change the `import("sst-foundation")` in `sst.config.ts` to the local path, and remove the dependency.
+1. Copy `node_modules/@opinionatedsoftware/sst-foundation/src` into the app (for example `infra/foundation/`). If the app uses sign-in, add
+   `@opinionatedsoftware/doorman` as a direct dependency and import it instead of the `doorman` entry points.
+2. Change the `import("@opinionatedsoftware/sst-foundation")` in `sst.config.ts` to the local path, and remove the dependency.
 3. Copy `.github/workflows/app-ci.yml` into the app's own workflows and call it locally.
 
 The license (MIT) lets anyone keep and modify the code.

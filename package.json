@@ -1,20 +1,86 @@
 {
-  "name": "sst-foundation",
-  "version": "0.4.0",
+  "name": "@opinionatedsoftware/sst-foundation",
+  "version": "0.12.0",
   "description": "Opinionated SST defaults for my web apps",
-  "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./doorman": {
+      "types": "./dist/doorman/index.d.ts",
+      "default": "./dist/doorman/index.js"
+    },
+    "./doorman/hono": {
+      "types": "./dist/doorman/hono.d.ts",
+      "default": "./dist/doorman/hono.js"
+    },
+    "./doorman/dynamo": {
+      "types": "./dist/doorman/dynamo.d.ts",
+      "default": "./dist/doorman/dynamo.js"
+    },
+    "./doorman/client": {
+      "types": "./dist/doorman/client.d.ts",
+      "default": "./dist/doorman/client.js"
+    },
+    "./doorman/react": {
+      "types": "./dist/doorman/react.d.ts",
+      "default": "./dist/doorman/react.js"
+    }
   },
+  "files": [
+    "dist",
+    "src",
+    "docs",
+    "CHANGELOG.md"
+  ],
   "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "typecheck": "tsc --noEmit",
     "lint": "biome lint --error-on-warnings .",
     "test": "node --test \"test/**/*.test.ts\""
   },
+  "dependencies": {
+    "@opinionatedsoftware/doorman": "0.1.1"
+  },
+  "peerDependencies": {
+    "@aws-sdk/client-dynamodb": "^3.600.0",
+    "@aws-sdk/lib-dynamodb": "^3.600.0",
+    "hono": "^4.6.0 || ^5.0.0",
+    "react": "^18.0.0 || ^19.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@aws-sdk/client-dynamodb": {
+      "optional": true
+    },
+    "@aws-sdk/lib-dynamodb": {
+      "optional": true
+    },
+    "hono": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    }
+  },
   "devDependencies": {
+    "@aws-sdk/client-dynamodb": "3.1189.0",
+    "@aws-sdk/lib-dynamodb": "3.1189.0",
     "@biomejs/biome": "2.6.10",
     "@types/node": "26.6.12",
+    "@types/react": "19.3.4",
+    "hono": "4.13.19",
+    "react": "19.3.1",
     "typescript": "7.0.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/15davidallison/sst-foundation"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public"
   }
 }

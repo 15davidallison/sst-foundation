@@ -21,4 +21,4 @@ jobs:
     with:
       deploy-stage: none # unused: no role-arn, so no deploy job runs
       sst-install: false # sst-foundation has no SST app
-      test-command: npm test
+      test-command: npm test && npm run build # build: the published package is dist/
