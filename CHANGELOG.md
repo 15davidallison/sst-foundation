@@ -6,6 +6,28 @@ same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entr
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.12.0 (2026-12-18)
+
+New: published to npm as `@opinionatedsoftware/sst-foundation`, and phone sign-in by doorman at new entry points.
+
+**BREAKING** (package name): the `github:` dependency is replaced by the npm package, under a new name.
+
+Upgrade:
+1. `npm uninstall sst-foundation && npm i --save-exact @opinionatedsoftware/sst-foundation@0.12.0`.
+2. Change imports from `"sst-foundation"` to `"@opinionatedsoftware/sst-foundation"` (`accounts.ts`, both
+   `await import(...)` calls in `sst.config.ts`, and any tests).
+3. Bump `uses:` to `v0.12.0`.
+4. Optional: `"allowImportingTsExtensions"` is no longer needed for sst-foundation; keep it if your own code imports
+   `.ts` paths.
+
+- Ships compiled JavaScript and type declarations from `dist/` (the source stays in the package), so it also loads in
+  plain Node (`node --test`, `node --watch`). Published from the release tag by trusted publishing, with provenance;
+  no `allow-git` setting needed under npm 12.
+- `@opinionatedsoftware/sst-foundation/doorman`, `/doorman/hono`, `/doorman/dynamo`, `/doorman/client`,
+  `/doorman/react`: re-exports of `@opinionatedsoftware/doorman` **0.1.1** (docs/usage.md, "Sign-in: doorman"). Its
+  peer dependencies are optional; apps that don't use sign-in install nothing extra.
+- The repository's `.npmrc` (`allow-git=root`) is gone: nothing is fetched from git.
+
 ## v0.11.1 (2026-12-17)
 
 Fix: a production Router with `domain.redirects` could not deploy. No input changes.

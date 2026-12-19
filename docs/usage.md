@@ -1,30 +1,31 @@
 # Usage reference
 
-Everything below is exported from `sst-foundation` (source: `src/index.ts`). There is no build step: the package
-ships TypeScript source and SST bundles it together with `sst.config.ts`.
+Everything below is exported from `@opinionatedsoftware/sst-foundation` (source: `src/index.ts`), unless a section names another entry point.
+The npm package ships compiled JavaScript with type declarations (and the source, for the maps), so it loads in
+`sst.config.ts`, in bundled functions, and in plain Node (`node --test`, `node --watch`).
 
 ## Setup requirements
 
 - **Dynamic imports in `sst.config.ts`.** SST rejects top-level imports there ("top level imports - this
   is not allowed"). Import inside `app()`, which may be `async`:
-  `const { foundationApp } = await import("sst-foundation");`
-- **`"allowImportingTsExtensions": true`** in the app's `tsconfig.json`, because the package ships `.ts`
-  source and your typecheck reads it.
+  `const { foundationApp } = await import("@opinionatedsoftware/sst-foundation");`
 - **An explicit, valid stage on every SST command.** SST's default stage is your username, which
   `foundationApp` rejects. Use `--stage production|staging|dev-<name>|pr-<n>` (or `acct-<alias>`, below). This includes
   `sst install`, which `app-ci.yml` handles for you.
 - **Running locally with `AWS_PROFILE` exported:** use `env -u AWS_PROFILE npx sst ...`, or the profile
   guard will refuse to run.
-- **Private repo access:** if you keep sst-foundation private, `npm ci` in CI cannot clone it with the
-  workflow's default token. Public visibility avoids this.
+- **Same version twice:** the npm dependency and the workflows' `uses: …@vX.Y.Z` name the same release. Both come
+  from one tag: the tag's `publish` workflow puts that version on npm.
 
 ## Eject (hand an app off without the library)
 
-1. Copy `node_modules/sst-foundation/src` into the app (for example `infra/foundation/`).
+1. Copy `node_modules/@opinionatedsoftware/sst-foundation/src` into the app (for example `infra/foundation/`).
 2. Point the dynamic import in `sst.config.ts` at the local copy and remove the dependency.
 3. Copy `.github/workflows/app-ci.yml` into the app's workflows and call it as a local workflow.
+4. If the app uses sign-in, depend on `@opinionatedsoftware/doorman` directly and import from it instead of the
+   `doorman` entry points.
 
-The library has no runtime dependencies and no network calls, so nothing else changes.
+The library's only runtime dependency is doorman, and it makes no network calls, so nothing else changes.
 
 ## Stages
 
@@ -262,7 +263,7 @@ The code has one copy: the SSM SecureString `/qa/<app>/nonprod-gate-token` in th
 
 ```ts title="sst.config.ts"
 async run() {
-  const { applyEdgeNaming, nonprodGateHashFromEnv, nonprodGateInjection } = await import("sst-foundation");
+  const { applyEdgeNaming, nonprodGateHashFromEnv, nonprodGateInjection } = await import("@opinionatedsoftware/sst-foundation");
   applyEdgeNaming({ transform: $transform, cloudfront: aws.cloudfront, app: $app.name, stage: $app.stage });
   const router = $app.stage !== "production"
     ? new sst.aws.Router("Edge", {
@@ -280,6 +281,24 @@ async run() {
 - Browser: the Basic auth prompt; any username, the code as password. Agents/CI: header `x-nonprod-token`.
 - `protection: "oac"` needs `x-amz-content-sha256` on POST/PUT from clients; use `"oac-with-edge-signing"` when an app needs browser POSTs.
 - Before v0.10.0 the hash was the SST secret `NonprodGateTokenSha256` and the code a repo secret passed as `nonprod-token`; both still work, see the changelog to move.
+
+## Sign-in: doorman
+
+sst-foundation depends on [doorman](https://github.com/15davidallison/doorman) (phone sign-in, roles and team
+management, deployed inside each app) at an exact version, and re-exports it, so an app gets doorman's version from
+sst-foundation and never lists doorman itself (two listings could install two copies):
+
+| Import | Is doorman's |
+|---|---|
+| `@opinionatedsoftware/sst-foundation/doorman` | `@opinionatedsoftware/doorman` |
+| `@opinionatedsoftware/sst-foundation/doorman/hono` | `…/hono` |
+| `@opinionatedsoftware/sst-foundation/doorman/dynamo` | `…/dynamo` |
+| `@opinionatedsoftware/sst-foundation/doorman/client` | `…/client` |
+| `@opinionatedsoftware/sst-foundation/doorman/react` | `…/react` |
+
+Usage, options and the table schema are in doorman's README. Install the peer dependencies for the entry points you
+use (`hono`; `@aws-sdk/client-dynamodb` and `@aws-sdk/lib-dynamodb`; `react`): they're optional, so apps that don't
+sign anyone in install nothing extra. The CHANGELOG names the doorman version each release carries.
 
 ## Secrets and config
 
