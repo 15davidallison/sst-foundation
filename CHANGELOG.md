@@ -6,6 +6,23 @@ same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entr
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.13.0 (2026-12-20)
+
+New: carries doorman 0.2.0, with managed roles and linked identities. No breaking changes.
+
+Upgrade: `npm i --save-exact @opinionatedsoftware/sst-foundation@0.13.0` and bump `uses:` to `v0.13.0`.
+
+- doorman 0.1.1 → **0.2.0** (see doorman's CHANGELOG). Both features are opt-in, and apps that use neither behave as
+  before:
+  - **Managed roles.** A `permissions` catalog lets people create roles at run time. Roles in code stay authoritative.
+    `doorman.roles.view` and `doorman.roles.edit` govern them, through `listRoles`, `createRole`, `updateRole`,
+    `deleteRole`, routes under `/roles` and `useRoles`.
+  - **Linked identities.** People can sign in by phone or by an identity the app has verified (e.g. GitHub), as the
+    same principal. This adds `signInWith`, `linkIdentity`, `removeIdentity` and `startSession` from
+    `/doorman/hono`.
+- doorman's table schema moves to version 2: it adds items and rewrites nothing, and 0.1.x can still read it.
+- The new exports come through the existing `/doorman` subpaths, with no new entry points.
+
 ## v0.12.0 (2026-12-18)
 
 New: published to npm as `@opinionatedsoftware/sst-foundation`, and phone sign-in by doorman at new entry points.

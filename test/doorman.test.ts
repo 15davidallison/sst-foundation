@@ -14,6 +14,28 @@ test("doorman subpaths re-export doorman", async () => {
   assert.equal(typeof (await import("../src/doorman/react.ts")).useSignIn, "function");
 });
 
+// doorman 0.2.0: managed roles and linked identities reach apps through the same subpaths.
+test("doorman 0.2.0's managed roles and linked identities come through", async () => {
+  const core = await import("../src/doorman/index.ts");
+  assert.equal(core.ROLES_VIEW_PERMISSION, "doorman.roles.view");
+  assert.equal(core.ROLES_EDIT_PERMISSION, "doorman.roles.edit");
+  const d = core.createDoorman({
+    store: new core.MemoryStore(),
+    codes: core.fixedCode("123456"),
+    testSignIn: true,
+    roles: { viewer: ["apps.view"] },
+    permissions: { "apps.view": "See the applications" },
+    log: () => {},
+    minSignInMs: 0,
+  });
+  assert.equal(d.managedRoles, true);
+  assert.equal(typeof d.signInWith, "function");
+  assert.equal(typeof d.linkIdentity, "function");
+  assert.deepEqual(await d.signInWith("github", "12345"), { ok: false, error: "unknown_identity" });
+  assert.equal(typeof (await import("../src/doorman/react.ts")).useRoles, "function");
+  assert.equal(typeof (await import("../src/doorman/client.ts")).doormanClient("/api/auth").roles.list, "function");
+});
+
 test("a doorman built through sst-foundation signs in with test sign-in", async () => {
   const { createDoorman, fixedCode, MemoryStore } = await import("../src/doorman/index.ts");
   const d = createDoorman({
