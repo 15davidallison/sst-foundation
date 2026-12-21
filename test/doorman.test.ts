@@ -36,6 +36,32 @@ test("doorman 0.2.0's managed roles and linked identities come through", async (
   assert.equal(typeof (await import("../src/doorman/client.ts")).doormanClient("/api/auth").roles.list, "function");
 });
 
+// doorman 0.3.0: a real code provider needs the consent notice, and code requests must name its version.
+test("doorman 0.3.0's consent records come through", async () => {
+  const { CodeProviderError, createDoorman, MemoryStore } = await import("../src/doorman/index.ts");
+  const sent: string[] = [];
+  const codes = {
+    kind: "real" as const,
+    send: async (phone: string) => {
+      sent.push(phone);
+      return { ref: "VE0001" };
+    },
+    check: async () => false,
+  };
+  const base = { codes, roles: { staff: ["menu.edit"] }, admins: ["+12025550100"], minSignInMs: 0, log: () => {} };
+  assert.throws(() => createDoorman({ ...base, store: new MemoryStore() }), /consent/);
+  const store = new MemoryStore();
+  const consent = { version: "2026-12-20", notice: "Message and data rates may apply. Terms and Privacy Policy", termsUrl: "/terms" };
+  const d = createDoorman({ ...base, store, consent });
+  assert.deepEqual(await d.startSignIn("+12025550100", "192.0.2.1"), { ok: false, error: "consent_required" });
+  assert.deepEqual(await d.startSignIn("+12025550100", "192.0.2.1", { consentVersion: consent.version }), { ok: true });
+  assert.deepEqual(sent, ["+12025550100"]);
+  const [record] = await store.query("CONSENT#+12025550100");
+  assert.equal(record?.type, "opt_in");
+  assert.equal(record?.providerRef, "VE0001");
+  assert.equal(new CodeProviderError("opted_out", "refused", true).reason, "opted_out");
+});
+
 test("a doorman built through sst-foundation signs in with test sign-in", async () => {
   const { createDoorman, fixedCode, MemoryStore } = await import("../src/doorman/index.ts");
   const d = createDoorman({

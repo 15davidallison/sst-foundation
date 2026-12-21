@@ -6,6 +6,29 @@ same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entr
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.14.0 (2026-12-20)
+
+New: carries doorman 0.3.0, which records consent for every texted sign-in code. **BREAKING** for apps that sign in
+with a real code provider (`twilioVerify`, or any `kind: "real"`); apps on the fixed code alone keep working.
+
+Upgrade: `npm i --save-exact @opinionatedsoftware/sst-foundation@0.14.0` and bump `uses:` to `v0.14.0`. Then, if the
+app texts codes:
+
+1. Give `createDoorman` the consent notice that the phone form shows: `consent: { version, notice, termsUrl }`.
+   Keep it in one module that both the API and the screens import, so the two can't drift apart.
+2. Show that notice, with its terms link, next to the phone field.
+3. Send its version with each code request: `useSignIn(client, onSignedIn, { consentVersion })`, or
+   `client.start(phone, { consentVersion })`. Requests without the current version are refused with
+   `consent_required` (HTTP 409). A screen older than the API gets that answer until it reloads.
+
+- doorman 0.2.0 → **0.3.0** (see doorman's CHANGELOG, "Consent records"). Before each real text, doorman writes an
+  opt-in record to the app's table. When the provider refuses a send because the recipient has unsubscribed, it
+  writes an opt-out record. Records never expire.
+- doorman's table schema moves to version 3: it adds items and rewrites nothing, and 0.2.x can still read it.
+- doorman makes the same DynamoDB calls as before, so roles and policies don't change.
+- New exports through the existing `/doorman` subpaths: the `ConsentNotice` and `SignInContext` types, and the
+  `consent_required` sign-in error.
+
 ## v0.13.0 (2026-12-20)
 
 New: carries doorman 0.2.0, with managed roles and linked identities. No breaking changes.
