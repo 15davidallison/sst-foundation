@@ -6,6 +6,32 @@ same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entr
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.15.0 (2026-12-21)
+
+New: carries doorman 0.3.1, where people change their own name and names are unique. **BREAKING** for apps that add,
+pair or rename people with names already on the team, or with names that aren't plain ASCII, and for test runs that
+create test principals with a fixed name against a table that persists.
+
+Upgrade: pin `@opinionatedsoftware/sst-foundation` at exactly 0.15.0 and bump `uses:` to `v0.15.0`. Then:
+
+1. Show a clear message for `conflict` (HTTP 409) where people are added, paired or renamed: the name is already on
+   the team (or, when adding, the phone number or identity is).
+2. Tell people the name rule where they type a name: 1 to 60 printable ASCII characters. Others are refused with
+   `invalid` (HTTP 400).
+3. Test setups that create a test principal on a table that persists between runs remove it afterwards or vary its
+   name.
+
+- doorman 0.3.0 → **0.3.1** (see doorman's CHANGELOG). New: `updateProfile(actor, { name })`, the `PATCH /me` route
+  and `client.updateMe({ name })` let every person change their own name, admins included. Test principals and
+  devices are refused.
+- Names are unique among people, devices and test principals, ignoring case and extra spaces. Names saved by earlier
+  releases stay as they are until changed. A second configured admin starts as "Admin 2".
+- Audit events carry names: `profile.changed` (new), `team.changed` with `fromName` and `name`, `name` on
+  `team.added`, `team.device_paired`, `team.test_created` and `team.removed`, and the new `team.admin_added` and
+  `team.admin_removed`.
+- doorman's table schema moves to version 4: it adds short-lived `NAME` items and rewrites nothing, and 0.3.0 can
+  still read it. doorman makes the same DynamoDB calls as before, so roles and policies don't change.
+
 ## v0.14.0 (2026-12-20)
 
 New: carries doorman 0.3.0, which records consent for every texted sign-in code. **BREAKING** for apps that sign in
