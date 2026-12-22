@@ -62,6 +62,27 @@ test("doorman 0.3.0's consent records come through", async () => {
   assert.equal(new CodeProviderError("opted_out", "refused", true).reason, "opted_out");
 });
 
+// doorman 0.3.1: people change their own name, and names are unique, printable ASCII.
+test("doorman 0.3.1's own-name changes and unique names come through", async () => {
+  const { createDoorman, fixedCode, MemoryStore } = await import("../src/doorman/index.ts");
+  const d = createDoorman({
+    store: new MemoryStore(),
+    codes: fixedCode("123456"),
+    testSignIn: true,
+    roles: { staff: ["menu.edit"] },
+    admins: ["+12025550100"],
+    minSignInMs: 0,
+    log: () => {},
+  });
+  const r = await d.checkSignIn("+12025550100", "123456", "192.0.2.1");
+  assert.ok(r.ok);
+  assert.equal(r.principal.name, "Admin");
+  assert.equal((await d.updateProfile(r.principal, { name: "Dana" })).name, "Dana");
+  await assert.rejects(d.addPerson(r.principal, { phone: "+12025550101", name: "dana", roles: ["staff"] }), { code: "conflict" });
+  await assert.rejects(d.updateProfile(r.principal, { name: "Dané" }), { code: "invalid" });
+  assert.equal(typeof (await import("../src/doorman/client.ts")).doormanClient("/api/auth").updateMe, "function");
+});
+
 test("a doorman built through sst-foundation signs in with test sign-in", async () => {
   const { createDoorman, fixedCode, MemoryStore } = await import("../src/doorman/index.ts");
   const d = createDoorman({
