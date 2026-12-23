@@ -1,0 +1,27 @@
+name: sst-foundation sign-in-window
+description: >-
+  Opens or ends a timed window on a gated stage, without a deploy: real sign-in (doorman's `realSignInUntil`) and gate
+  off (`gate-off-until` in the gate's KeyValueStore, always with real sign-in for the same time). End times, so windows
+  close by themselves. Needs the job's non-prod role (aws-login first).
+inputs:
+  action:
+    description: gate-off | gate-on | real-sign-in | test-sign-in
+    required: true
+  app-name:
+    required: true
+  stage:
+    description: staging or pr-<n>
+    required: true
+  minutes:
+    description: 15, 60 or 240 (gate-off and real-sign-in)
+    default: ""
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        ACTION: ${{ inputs.action }}
+        APP: ${{ inputs.app-name }}
+        STAGE: ${{ inputs.stage }}
+        MINUTES: ${{ inputs.minutes }}
+      run: '"$GITHUB_ACTION_PATH/sign-in-window.sh"'

@@ -4,6 +4,9 @@
 #   rotate-gate-code - staging only, needs nonprod-gate: write a new random gate code to SSM, redeploy staging at the
 #               commit it runs (the deploy derives the new hash), smoke with the new code, then redeploy every live
 #               preview the same way, so the old code stops working everywhere (offering runbook 12). Also how a code is revoked.
+#   gate-off, gate-on, real-sign-in, test-sign-in - staging and previews, needs timed-windows: open (for 15, 60 or 240
+#               minutes) or end a timed window, without a deploy. gate-off always comes with real sign-in. See
+#               docs/usage.md, "Timed windows".
 #   teardown  - sst remove the stage. Production is protected: this job alone sets SST_FOUNDATION_TEARDOWN=<app>/production
 #               (foundationApp lifts `protect`, keeps `removal: retain`), so stateful resources (buckets, tables) are kept.
 #
@@ -28,7 +31,7 @@ on:
   workflow_call:
     inputs:
       action:
-        description: redeploy | rollback | teardown | rotate-gate-code
+        description: redeploy | rollback | teardown | rotate-gate-code | gate-off | gate-on | real-sign-in | test-sign-in
         type: string
         required: true
       stage:
@@ -37,6 +40,10 @@ on:
         required: true
       sha:
         description: Rollback target (full 40-character commit). Must have a successful deployment on this stage.
+        type: string
+        default: ""
+      minutes:
+        description: How long gate-off or real-sign-in lasts, 15, 60 or 240
         type: string
         default: ""
       requested-by:
@@ -73,6 +80,10 @@ on:
         description: Gate code from SSM /qa/<app>/nonprod-gate-token, as in app-ci.yml. Required for rotate-gate-code.
         type: boolean
         default: false
+      timed-windows:
+        description: Allows gate-off, gate-on, real-sign-in and test-sign-in. Set it once doorman has both code providers (docs/usage.md).
+        type: boolean
+        default: false
     secrets:
       nonprod-token:
         required: false
@@ -91,6 +102,7 @@ jobs:
       ref: ${{ steps.plan.outputs.ref }}
       target: ${{ steps.plan.outputs.target }}
       previews: ${{ steps.plan.outputs.previews }}
+      window: ${{ steps.plan.outputs.window }}
     env:
       ACTION: ${{ inputs.action }}
       STAGE: ${{ inputs.stage }}
@@ -98,6 +110,8 @@ jobs:
       PRODUCTION_STAGE: ${{ inputs.production-stage }}
       REQUESTED_BY: ${{ inputs.requested-by }}
       NONPROD_GATE: ${{ inputs.nonprod-gate }}
+      MINUTES: ${{ inputs.minutes }}
+      TIMED_WINDOWS: ${{ inputs.timed-windows }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Validate and resolve
@@ -105,13 +119,25 @@ jobs:
         run: |
           set -euo pipefail
           [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run operations from main (got $GITHUB_REF)"; exit 1; }
-          case "$ACTION" in redeploy|rollback|teardown|rotate-gate-code) ;; *) echo "::error::Unknown action '$ACTION'"; exit 1;; esac
+          window=false
+          case "$ACTION" in redeploy|rollback|teardown|rotate-gate-code) ;; gate-off|gate-on|real-sign-in|test-sign-in) window=true ;; *) echo "::error::Unknown action '$ACTION'"; exit 1;; esac
           if [ "$ACTION" = rotate-gate-code ]; then
             [ "$STAGE" = staging ] || { echo "::error::rotate-gate-code runs on staging (got $STAGE); previews follow it"; exit 1; }
             [ "$NONPROD_GATE" = true ] || { echo "::error::rotate-gate-code needs nonprod-gate: true in the app's ops workflow"; exit 1; }
           fi
           [[ "$STAGE" =~ ^(production|staging|dev-[a-z0-9-]+|pr-[1-9][0-9]*)$ ]] || { echo "::error::Bad stage '$STAGE'"; exit 1; }
           target=nonprod; [ "$STAGE" = "$PRODUCTION_STAGE" ] && target=production
+
+          # A timed window deploys nothing: the sign-in-window job does it all.
+          echo "window=$window" >> "$GITHUB_OUTPUT"
+          if [ "$window" = true ]; then
+            [ "$TIMED_WINDOWS" = true ] || { echo "::error::$ACTION needs timed-windows: true in the app's ops workflow"; exit 1; }
+            [[ "$target" = nonprod && "$STAGE" =~ ^(staging|pr-[1-9][0-9]*)$ ]] || { echo "::error::$ACTION is for staging and previews (got $STAGE)"; exit 1; }
+            case "$ACTION" in gate-off|real-sign-in) [[ "$MINUTES" =~ ^(15|60|240)$ ]] || { echo "::error::$ACTION needs minutes: 15, 60 or 240"; exit 1; } ;; esac
+            echo "target=$target" >> "$GITHUB_OUTPUT"
+            { echo "### $ACTION $STAGE${MINUTES:+ ($MINUTES minutes)}"; echo; echo "Requested by: ${REQUESTED_BY:-unknown}"; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
 
           # Commits that had a successful sst-foundation deployment on this stage, newest first. "Successful" = a
           # `success` anywhere in its status history (teardown later marks every deployment `inactive`, failed ones too).
@@ -159,7 +185,7 @@ jobs:
 
   nonprod:
     needs: plan
-    if: needs.plan.outputs.target == 'nonprod'
+    if: needs.plan.outputs.target == 'nonprod' && needs.plan.outputs.window != 'true'
     runs-on: ubuntu-24.04
     permissions: &op-permissions
       id-token: write
@@ -249,6 +275,27 @@ jobs:
           stage: ${{ inputs.stage }}
           expect-jq: ${{ inputs.smoke-expect-jq }}
           nonprod-token: ${{ secrets.nonprod-token }}
+
+  # Timed windows: writes end times only, so it runs beside a deploy of the same stage.
+  sign-in-window:
+    needs: plan
+    if: needs.plan.outputs.target == 'nonprod' && needs.plan.outputs.window == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: $/.github/actions/aws-login
+        with:
+          role-arn: ${{ inputs.role-arn }}
+          session-name: sst-foundation-ops
+          region: ${{ inputs.aws-region }}
+      - uses: $/.github/actions/sign-in-window
+        with:
+          action: ${{ inputs.action }}
+          app-name: ${{ inputs.app-name || github.event.repository.name }}
+          stage: ${{ inputs.stage }}
+          minutes: ${{ inputs.minutes }}
 
   # rotate-gate-code: after staging rotated and passed its smoke check, redeploy each live preview at the commit it
   # runs, so it picks up the new hash. Same role and concurrency group as app-ci's preview job.
