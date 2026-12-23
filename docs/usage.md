@@ -180,6 +180,7 @@ and `concurrency`.
 | `sst-deploy` | `sst deploy`, then read URLs from `.sst/outputs.json`; names missing secrets when `secrets-from` is set | **`stage`**, `url-output`, `site-url-output`, `secrets-from` | `url`, `site` |
 | `record-outcome` | post the outcome to the record (or create one) | **`outcome`**, **`app-name`**, **`stage`**, **`region`**, **`sha`**, `deployment-id`, `action`, `site-url-output`, `account`, `site` | |
 | `gate-code` | Read the non-prod gate code from SSM `/qa/<app>/nonprod-gate-token` (or, with `rotate`, write a new one first; staging only); mask it and export `NONPROD_GATE_TOKEN` and `NONPROD_GATE_TOKEN_SHA256` to the job's later steps. Never prints it; no-op on production | **`app-name`**, **`stage`**, `production-stage`, `rotate`, `allow-missing` | env only |
+| `sign-in-window` | Open or end a timed window on a gated stage ("Timed windows" below) | **`action`**, **`app-name`**, **`stage`**, `minutes` | |
 | `smoke` | GET the URL (200, optional `jq`), then an optional command; no AWS credentials needed. Sends `NONPROD_GATE_TOKEN` if a `gate-code` step exported it, else `nonprod-token` | `url`, `stage`, `expect-jq`, `command`, `nonprod-token` | |
 | `sst-diff` | `sst diff --json` to a file, unmodified, and its SHA-256 (bind an approval to the exact diff: re-run before applying and compare) | **`stage`**, `path` | `path`, `sha256` |
 
@@ -243,6 +244,8 @@ jobs:
   it runs, smokes it with the new code, then redeploys every live preview at its commit. Rotating is also revoking. The
   first run creates the parameter. If the staging deploy fails after the write, staging rejects every code until a
   re-run or redeploy (fails closed).
+- **gate-off**, **gate-on**, **real-sign-in**, **test-sign-in** (staging and previews, `timed-windows: true`): see "Timed
+  windows" below. They deploy nothing and record no deployment.
 - Roles and trust are app-ci's: the non-prod job's OIDC subject is `...:ref:refs/heads/main`, the production job uses
   `environment: production`. No trust changes. Concurrency groups match app-ci's, so an operation never overlaps a deploy.
 - The run summary shows the action, stage, commit and `requested-by`.
@@ -281,6 +284,35 @@ async run() {
 - Browser: the Basic auth prompt; any username, the code as password. Agents/CI: header `x-nonprod-token`.
 - `protection: "oac"` needs `x-amz-content-sha256` on POST/PUT from clients; use `"oac-with-edge-signing"` when an app needs browser POSTs.
 - Before v0.10.0 the hash was the SST secret `NonprodGateTokenSha256` and the code a repo secret passed as `nonprod-token`; both still work, see the changelog to move.
+
+## Timed windows: real sign-in and gate off
+
+A gated stage usually signs in with a fixed code. Two windows of 15, 60 or 240 minutes change that for a while, without
+a deploy, and end by themselves:
+
+| `app-ops` action | Effect |
+|---|---|
+| `real-sign-in` | Real codes instead of the fixed one; the gate stays on |
+| `gate-off` | No gate code needed, with real codes for the same time |
+| `test-sign-in`, `gate-on` | End them early |
+
+While a gate is off, sign-in always uses real codes: `gate-off` turns them on before it opens the gate, they last a
+minute longer, and `test-sign-in` is refused while the gate of any stage that shares the sign-in is off or has just
+closed. Previews share staging's doorman table, so real sign-in applies to staging and all its previews; each stage has
+its own gate.
+
+To use them, all four together:
+
+1. doorman gets both providers, `codes` (real) and `testCodes` (fixed): doorman's README, "Timed real sign-in".
+2. `nonprodGateInjection(nonprodGateHashFromEnv(), { timedGateOff: true })`. Without the option the gate never opens.
+3. The app's `ops.yml` passes `timed-windows: true` and a `minutes` input, and lists the four actions.
+4. The non-prod deploy role gets `dynamodb:GetItem` and `dynamodb:UpdateItem` on `<app>-staging-doorman` for the partition
+   `SETTINGS` (attributes `pk`, `sk`, `realSignInUntil`, `gateOffUntil:*` are enough), `cloudfront:ListKeyValueStores`, and
+   `cloudfront-keyvaluestore:DescribeKeyValueStore` and `PutKey`.
+
+The app's table must be named `<app>-staging-doorman`, and the stage's Router must have the only KeyValueStore named
+`<app>-<stage>-…KvStore…` (`applyEdgeNaming` does this). The end times are `gate-off-until` in that store, which the gate
+reads only for requests without the right code, and `realSignInUntil` in the table's `SETTINGS`/`signin` item.
 
 ## Sign-in: doorman
 

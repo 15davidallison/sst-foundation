@@ -46,41 +46,45 @@ export function applyEdgeNaming(deps: EdgeNamingDeps): void {
   }
 }
 
+/** The longest gate-off window, in minutes. The gate ignores an end time further away than this. */
+export const MAX_GATE_OFF_MINUTES = 240;
+
+export interface NonprodGateOptions {
+  /**
+   * Lets app-ops' `gate-off` open this stage for up to 240 minutes: requests without the token pass until the end time
+   * in the key `gate-off-until` of the function's KeyValueStore. Turn it on only when nobody can sign in with a fixed
+   * code meanwhile, e.g. with doorman's `testCodes` next to a real provider in `codes`. Needs a function that imports
+   * `cf` from "cloudfront" and has a KeyValueStore, as an SST Router's does.
+   */
+  timedGateOff?: boolean;
+}
+
 /**
  * CloudFront Function code (for `edge.viewerRequest.injection` on a Router or site) that rejects
  * requests without the non-prod token. Accepts HTTP Basic auth (any user, token as password; what
  * browsers prompt for) or an `x-nonprod-token` header (agents, CI). Only the SHA-256 hex of the token
  * is embedded, so reading the function code does not reveal the token. Use a random token of at
  * least 32 bytes: a hash of a short or human-chosen password can be cracked offline.
+ *
+ * The code is one block, written compactly: a CloudFront Function may hold 10 KB, and a Router's own code fills most.
  */
-export function nonprodGateInjection(tokenSha256Hex: string): string {
+export function nonprodGateInjection(tokenSha256Hex: string, opts: NonprodGateOptions = {}): string {
   if (!/^[0-9a-f]{64}$/.test(tokenSha256Hex)) {
     throw new Error("nonprodGateInjection: expected the token's SHA-256 as 64 lowercase hex characters");
   }
+  // Read only when the token is missing or wrong. A missing key, or anything but a near end time, keeps the gate shut.
+  // The extra minute allows for clock differences between the writer and the edge. The awaited value gets its own
+  // variable: CloudFront's runtime doesn't document `await` inside call arguments.
+  const timed = opts.timedGateOff
+    ? `if(!ok)try{const v=await cf.kvs().get("gate-off-until"),l=Number(v)-Date.now();ok=l>0&&l<=${(MAX_GATE_OFF_MINUTES + 1) * 60_000}}catch(e){}\n`
+    : "";
   return `
-  {
-    const gateHeaders = event.request.headers;
-    let gateToken = "";
-    const gateAuth = gateHeaders.authorization ? gateHeaders.authorization.value : "";
-    if (gateAuth.indexOf("Basic ") === 0) {
-      const decoded = atob(gateAuth.slice(6));
-      gateToken = decoded.slice(decoded.indexOf(":") + 1);
-    } else if (gateHeaders["x-nonprod-token"]) {
-      gateToken = gateHeaders["x-nonprod-token"].value;
-    }
-    if (!gateToken || require("crypto").createHash("sha256").update(gateToken).digest("hex") !== "${tokenSha256Hex}") {
-      return {
-        statusCode: 401,
-        statusDescription: "Unauthorized",
-        headers: {
-          "www-authenticate": { value: 'Basic realm="non-production", charset="UTF-8"' },
-          "cache-control": { value: "no-store" },
-        },
-      };
-    }
-    delete gateHeaders.authorization;
-    delete gateHeaders["x-nonprod-token"];
-  }
+{const h=event.request.headers,a=h.authorization?h.authorization.value:"",x=h["x-nonprod-token"];
+let t=x?x.value:"";
+if(a.indexOf("Basic ")===0){const d=atob(a.slice(6));t=d.slice(d.indexOf(":")+1)}
+let ok=t&&require("crypto").createHash("sha256").update(t).digest("hex")==="${tokenSha256Hex}";
+${timed}if(!ok)return{statusCode:401,statusDescription:"Unauthorized",headers:{"www-authenticate":{value:'Basic realm="non-production", charset="UTF-8"'},"cache-control":{value:"no-store"}}};
+delete h.authorization;delete h["x-nonprod-token"]}
 `;
 }
 

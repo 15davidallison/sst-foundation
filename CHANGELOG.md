@@ -10,6 +10,24 @@ Version numbers, while on 0.x and from v0.15.1 on: the middle number goes up for
 everything else, features included. A release that carries a new doorman is breaking only if that doorman release is
 breaking for apps.
 
+## v0.15.2 (2026-12-22)
+
+New: timed windows on gated stages, for demos and for testing the real sign-in, and doorman 0.3.3. No breaking changes.
+
+Upgrade: pin `@opinionatedsoftware/sst-foundation` at exactly 0.15.2 and bump `uses:` to `v0.15.2`. Nothing else is needed
+unless you want the windows: `docs/usage.md`, "Timed windows", lists the four things to set up together.
+
+- `app-ops` actions `real-sign-in` and `gate-off`, for 15, 60 or 240 minutes, and `test-sign-in` and `gate-on` to end them
+  early. They write end times, so windows close by themselves, and they deploy nothing. New inputs `minutes` and
+  `timed-windows` (off by default), and a new block, `sign-in-window`.
+- `nonprodGateInjection(hash, { timedGateOff: true })` lets `gate-off` open the gate. It ignores end times more than 240
+  minutes away. New exports: `MAX_GATE_OFF_MINUTES`, `NonprodGateOptions`.
+- While a gate is off, sign-in always uses real codes.
+- The gate's code is about 400 bytes smaller, which leaves more of CloudFront's 10 KB for the rest of the function. It
+  accepts and refuses the same requests as before.
+- doorman 0.3.2 → **0.3.3** (see doorman's CHANGELOG): `testCodes`, a fixed-code provider used except while real sign-in
+  is on. Its table schema moves to version 6 and rewrites nothing.
+
 ## v0.15.1 (2026-12-22)
 
 New: carries doorman 0.3.2, where pairing devices has its own permission. No breaking changes.
