@@ -117,3 +117,31 @@ test("a doorman built through sst-foundation signs in with test sign-in", async 
   const r = await d.checkSignIn("+12025550100", "123456", "192.0.2.1");
   assert.ok(r.ok && r.principal.roles.includes("admin"));
 });
+
+// doorman 0.3.3: test stages use the fixed code except while the table's setting turns real sign-in on. The item and
+// attribute are what the sign-in-window action writes.
+test("doorman 0.3.3's timed real sign-in comes through", async () => {
+  const { createDoorman, fixedCode, MemoryStore } = await import("../src/doorman/index.ts");
+  let t = Date.UTC(2030, 0, 1);
+  const store = new MemoryStore(() => t);
+  const real = { kind: "real" as const, send: async () => {}, check: async (_phone: string, code: string) => code === "808080" };
+  const d = createDoorman({
+    store,
+    codes: real,
+    testCodes: fixedCode("123456"),
+    testSignIn: true,
+    consent: { version: "2026-12-20", notice: "Message and data rates may apply. Terms and Privacy Policy", termsUrl: "/terms" },
+    roles: { staff: ["menu.edit"] },
+    admins: ["+12025550100"],
+    minSignInMs: 0,
+    now: () => t,
+    log: () => {},
+  });
+  const works = async (code: string) => (await d.checkSignIn("+12025550100", code, "192.0.2.1")).ok;
+  assert.deepEqual([await works("123456"), await works("808080")], [true, false]);
+  await store.put({ pk: "SETTINGS", sk: "signin", realSignInUntil: t + 900_000 });
+  t += 10_000;
+  assert.deepEqual([await works("123456"), await works("808080")], [false, true]);
+  t += 900_000;
+  assert.deepEqual([await works("123456"), await works("808080")], [true, false]);
+});
