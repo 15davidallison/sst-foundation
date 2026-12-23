@@ -6,6 +6,32 @@ same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entr
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+Version numbers, while on 0.x and from v0.15.1 on: the middle number goes up for a breaking change, the last number for
+everything else, features included. A release that carries a new doorman is breaking only if that doorman release is
+breaking for apps.
+
+## v0.15.1 (2026-12-22)
+
+New: carries doorman 0.3.2, where pairing devices has its own permission. No breaking changes.
+
+Upgrade: pin `@opinionatedsoftware/sst-foundation` at exactly 0.15.1 and bump `uses:` to `v0.15.1`. To let a role pair
+devices without managing the team, add `doorman.pair` to it. On a team screen, offer to remove a leaver's devices too:
+they stay signed in otherwise, as before.
+
+- doorman 0.3.1 → **0.3.2** (see doorman's CHANGELOG). `doorman.pair` allows approving a pairing code and nothing else
+  on the team; a device still gets only roles its pairer could grant, and without `doorman.team` never one that
+  itself pairs. `doorman.team` includes it, so existing roles work as before, and `me()` now lists it for anyone with
+  `doorman.team`.
+- Devices in the team list have `pairedBy`, the ID of whoever paired them. Removing a member can remove the devices they
+  paired too: `client.team.remove(id, { devices: true })`.
+- Approving with `replace: true` removes the device that already has the name, if you paired it or manage the team.
+- An approved device that never collects its session is gone when its code expires, instead of staying on the team.
+- With managed roles, `doorman.pair` appears in the catalog.
+- New export through `/doorman`: `PAIR_PERMISSION`.
+- doorman's table schema moves to version 5 and rewrites nothing. After a rollback to 0.3.1, a device approved by 0.3.2
+  but not yet signed in has to be paired again. doorman makes the same DynamoDB calls as before, so roles and policies
+  don't change.
+
 ## v0.15.0 (2026-12-21)
 
 New: carries doorman 0.3.1, where people change their own name and names are unique. **BREAKING** for apps that add,
