@@ -10,7 +10,7 @@ Version numbers, while on 0.x and from v0.15.1 on: the middle number goes up for
 everything else, features included. A release that carries a new doorman is breaking only if that doorman release is
 breaking for apps.
 
-## v0.15.2 (2026-12-23)
+## v0.15.2 (2026-12-22)
 
 New: timed windows on gated stages, for demos and for testing the real sign-in, and doorman 0.3.3. No breaking changes.
 
