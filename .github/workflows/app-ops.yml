@@ -281,6 +281,12 @@ jobs:
     needs: plan
     if: needs.plan.outputs.target == 'nonprod' && needs.plan.outputs.window == 'true'
     runs-on: ubuntu-24.04
+    # One at a time per app, not per stage: previews share staging's sign-in. Every run waits its turn, so a newer one
+    # never replaces a waiting gate-on.
+    concurrency:
+      group: sign-in-window-${{ inputs.app-name || github.event.repository.name }}
+      cancel-in-progress: false
+      queue: max
     permissions:
       id-token: write
       contents: read

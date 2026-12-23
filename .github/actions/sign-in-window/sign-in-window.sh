@@ -87,6 +87,8 @@ done
 
 if [ "$ACTION" = gate-off ]; then
   sleep "$SETTLE"
+  read_windows # a gate-on or another gate-off since then wins: opening now would outlast what the table says
+  [ "$mine" = "$end" ] || fail "Another run changed $STAGE's gate meanwhile, so this one didn't open it. Real sign-in stays on."
   put_gate "$end"
 fi
 

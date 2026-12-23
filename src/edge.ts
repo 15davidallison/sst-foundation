@@ -73,9 +73,10 @@ export function nonprodGateInjection(tokenSha256Hex: string, opts: NonprodGateOp
     throw new Error("nonprodGateInjection: expected the token's SHA-256 as 64 lowercase hex characters");
   }
   // Read only when the token is missing or wrong. A missing key, or anything but a near end time, keeps the gate shut.
-  // The extra minute allows for clock differences between the writer and the edge.
+  // The extra minute allows for clock differences between the writer and the edge. The awaited value gets its own
+  // variable: CloudFront's runtime doesn't document `await` inside call arguments.
   const timed = opts.timedGateOff
-    ? `if(!ok)try{const l=Number(await cf.kvs().get("gate-off-until"))-Date.now();ok=l>0&&l<=${(MAX_GATE_OFF_MINUTES + 1) * 60_000}}catch(e){}\n`
+    ? `if(!ok)try{const v=await cf.kvs().get("gate-off-until"),l=Number(v)-Date.now();ok=l>0&&l<=${(MAX_GATE_OFF_MINUTES + 1) * 60_000}}catch(e){}\n`
     : "";
   return `
 {const h=event.request.headers,a=h.authorization?h.authorization.value:"",x=h["x-nonprod-token"];

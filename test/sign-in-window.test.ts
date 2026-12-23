@@ -19,6 +19,8 @@ interface State {
   log: string[];
   /** A concurrent writer: the first conditional update finds this value instead. */
   race?: number;
+  /** Another run right after the first table write: this stage's recorded gate end becomes this. */
+  then?: number;
   kvsDown?: boolean;
 }
 
@@ -45,7 +47,9 @@ if (a[1] === "update-item") {
   if (s.race !== undefined) { s.item.realSignInUntil = s.race; delete s.race; }
   const n = JSON.parse(opt("--expression-attribute-names")), v = JSON.parse(opt("--expression-attribute-values"));
   if (s.item.realSignInUntil !== undefined && String(s.item.realSignInUntil) !== v[":seen"].N) done("An error occurred (ConditionalCheckFailedException)", 254);
-  s.item[n["#r"]] = Number(v[":r"].N); s.item[n["#g"]] = Number(v[":g"].N); s.log.push("table"); done();
+  s.item[n["#r"]] = Number(v[":r"].N); s.item[n["#g"]] = Number(v[":g"].N); s.log.push("table");
+  if (s.then !== undefined) { s.item[n["#g"]] = s.then; delete s.then; }
+  done();
 }
 done("unexpected: " + a.join(" "), 2);
 `;
@@ -95,6 +99,16 @@ describe("sign-in-window.sh", { concurrency: true }, () => {
     const r = run({ ACTION: "gate-off", MINUTES: "15" }, { kvsDown: true });
     assert.equal(r.status, 1);
     r.about(r.state.item.realSignInUntil, 16 * MIN);
+  });
+
+  it("gate-off doesn't open the gate when another run changed it meanwhile", () => {
+    const then = Date.now() + 2 * MIN; // what a gate-on records
+    const r = run({ ACTION: "gate-off", MINUTES: "240" }, { then });
+    assert.equal(r.status, 1);
+    assert.match(r.out, /Another run changed/);
+    assert.deepEqual(r.state.kvs, {});
+    assert.equal(r.state.item["gateOffUntil:staging"], then);
+    r.about(r.state.item.realSignInUntil, 241 * MIN);
   });
 
   it("gate-on closes the gate before anything else and leaves real sign-in alone", () => {

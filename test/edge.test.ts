@@ -136,6 +136,10 @@ test("timed gate: open, a wrong credential passes and is stripped; the right tok
   assert.equal(g.reads(), 0);
 });
 
+test("timed gate: awaits into a variable, the form CloudFront documents", () => {
+  assert.doesNotMatch(nonprodGateInjection("0".repeat(64), { timedGateOff: true }), /\([^)]*\bawait\b/);
+});
+
 test("the gate opens on a timer only when asked for, and stays small", () => {
   assert.doesNotMatch(nonprodGateInjection("0".repeat(64)), /kvs/);
   // An SST 4.17 Router's own function code takes about 8,900 of CloudFront's 10,240 bytes.
