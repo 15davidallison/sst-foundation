@@ -83,6 +83,26 @@ test("doorman 0.3.1's own-name changes and unique names come through", async () 
   assert.equal(typeof (await import("../src/doorman/client.ts")).doormanClient("/api/auth").updateMe, "function");
 });
 
+// doorman 0.3.2: pairing devices has its own permission, which doorman.team includes.
+test("doorman 0.3.2's pairing permission comes through", async () => {
+  const { createDoorman, fixedCode, MemoryStore, PAIR_PERMISSION } = await import("../src/doorman/index.ts");
+  assert.equal(PAIR_PERMISSION, "doorman.pair");
+  const d = createDoorman({
+    store: new MemoryStore(),
+    codes: fixedCode("123456"),
+    testSignIn: true,
+    roles: { staff: [PAIR_PERMISSION, "orders.view"], tablet: ["orders.view"], owner: ["doorman.team"] },
+    log: () => {},
+    minSignInMs: 0,
+  });
+  const { principal: staff } = await d.createTestPrincipal({ name: "Staff", roles: ["staff"] });
+  const { principal: owner } = await d.createTestPrincipal({ name: "Owner", roles: ["owner"] });
+  assert.ok(d.can(owner, PAIR_PERMISSION));
+  const { code } = await d.startPairing("192.0.2.1");
+  assert.equal((await d.approvePairing(staff, code, { name: "Tablet", roles: ["tablet"] })).kind, "device");
+  await assert.rejects(d.listTeam(staff), { code: "forbidden" });
+});
+
 test("a doorman built through sst-foundation signs in with test sign-in", async () => {
   const { createDoorman, fixedCode, MemoryStore } = await import("../src/doorman/index.ts");
   const d = createDoorman({

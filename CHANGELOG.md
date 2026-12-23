@@ -6,6 +6,20 @@ same PR that ships it, and the tag follows that PR's merge. No "Unreleased" entr
 Each entry summarizes what changed for consumers; breaking changes are marked **BREAKING** with
 upgrade steps.
 
+## v0.16.0 (2026-12-22)
+
+New: carries doorman 0.3.2, where pairing devices has its own permission. No breaking changes.
+
+Upgrade: pin `@opinionatedsoftware/sst-foundation` at exactly 0.16.0 and bump `uses:` to `v0.16.0`. To let a role pair
+devices without managing the team, add `doorman.pair` to it.
+
+- doorman 0.3.1 → **0.3.2** (see doorman's CHANGELOG). `doorman.pair` allows approving a pairing code and nothing else
+  on the team; a device still gets only roles its pairer could grant. `doorman.team` includes it, so existing roles
+  work as before, and `me()` now lists it for anyone with `doorman.team`.
+- With managed roles, `doorman.pair` appears in the catalog.
+- New export through `/doorman`: `PAIR_PERMISSION`.
+- doorman's table schema and the DynamoDB calls it makes are unchanged, so roles and policies don't change.
+
 ## v0.15.0 (2026-12-21)
 
 New: carries doorman 0.3.1, where people change their own name and names are unique. **BREAKING** for apps that add,

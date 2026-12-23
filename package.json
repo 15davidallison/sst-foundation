@@ -1,6 +1,6 @@
 {
   "name": "@opinionatedsoftware/sst-foundation",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Opinionated SST defaults for my web apps",
   "type": "module",
   "exports": {
@@ -43,7 +43,7 @@
     "test": "node --test \"test/**/*.test.ts\""
   },
   "dependencies": {
-    "@opinionatedsoftware/doorman": "0.3.1"
+    "@opinionatedsoftware/doorman": "0.3.2"
   },
   "peerDependencies": {
     "@aws-sdk/client-dynamodb": "^3.600.0",
