@@ -99,7 +99,7 @@ test("doorman 0.3.2's pairing permission comes through", async () => {
   const { principal: owner } = await d.createTestPrincipal({ name: "Owner", roles: ["owner"] });
   assert.ok(d.can(owner, PAIR_PERMISSION));
   const { code } = await d.startPairing("192.0.2.1");
-  assert.equal((await d.approvePairing(staff, code, { name: "Tablet", roles: ["tablet"] })).kind, "device");
+  assert.equal((await d.approvePairing(staff, code, { name: "Tablet", roles: ["tablet"] })).pairedBy, staff.id);
   await assert.rejects(d.listTeam(staff), { code: "forbidden" });
 });
 

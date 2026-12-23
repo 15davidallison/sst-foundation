@@ -1,6 +1,6 @@
 {
   "name": "@opinionatedsoftware/sst-foundation",
-  "version": "0.16.0",
+  "version": "0.15.1",
   "description": "Opinionated SST defaults for my web apps",
   "type": "module",
   "exports": {
