@@ -332,6 +332,56 @@ Usage, options and the table schema are in doorman's README. Install the peer de
 use (`hono`; `@aws-sdk/client-dynamodb` and `@aws-sdk/lib-dynamodb`; `react`): they're optional, so apps that don't
 sign anyone in install nothing extra. The CHANGELOG names the doorman version each release carries.
 
+## SLO history
+
+An app can keep its own SLO results, in its own account, for as long as it wants. A function that runs every minute checks
+the app's URL and reads its request counts, and stores good and total counts in a DynamoDB table in four tiers:
+
+| Tier | Kept for |
+|---|---|
+| 1 minute | 1 day |
+| 10 minutes | 7 days |
+| 1 hour | for good |
+| 1 day | for good |
+
+Slots hold counts, not percentages, so any window (30 days, a year, one year against another) is exact: add up good and
+total. Slots are in UTC. `summarize(slots, target)` returns the ratio and how much of the error budget is left.
+
+| Entry point | What's in it |
+|---|---|
+| `…/slo` | `sloJob` (the scheduled function), `checkUrl`, `rollup`, `summarize`, `sloTable`, `MemorySloStore`. No AWS SDK. |
+| `…/slo/hono` | `requestCounts`, middleware that counts requests and 5xx answers as CloudWatch metrics. |
+| `…/slo/aws` | `DynamoSloStore`, `cloudWatchRequests`, `gateHeaders`. Needs `@aws-sdk/client-cloudwatch`, `client-dynamodb`, `lib-dynamodb` and `client-ssm`. |
+
+```ts title="api/slo.ts"
+import { sloJob } from "@opinionatedsoftware/sst-foundation/slo";
+import { cloudWatchRequests, DynamoSloStore, gateHeaders } from "@opinionatedsoftware/sst-foundation/slo/aws";
+
+export const handler = sloJob({
+  store: new DynamoSloStore(process.env.SLO_TABLE ?? ""),
+  uptime: { url: process.env.HEALTH_URL ?? "", headers: gateHeaders(process.env.GATE_PARAMETER ?? "") }, // headers: gated stages only
+  requests: { counts: cloudWatchRequests({ namespace: "acme-site", stage: process.env.APP_STAGE ?? "" }) },
+});
+```
+
+In `sst.config.ts`, make the table with `new sst.aws.Dynamo("Slo", { ...sloTable })` and run the function from an
+EventBridge rule with `rate(1 minute)`, passing the event through: its `time` decides which minute a run counts for.
+
+- **Uptime** counts one check a minute: good on a 2xx, bad when two tries in a row fail. Point it at an endpoint that
+  exercises the app's dependencies.
+- **Unknown minutes.** A minute the check didn't run, or wasn't let in (401), isn't counted either way. Compare `total`
+  with the minutes in the window to see how many are missing.
+- **Requests**: a 5xx is a failure. `requestCounts` leaves out paths with a `/health` segment, so checks don't drown out
+  real requests. A request that never reaches the app, or that ends in a crash or timeout, isn't in these counts;
+  uptime covers those.
+- **IAM** for the function's role: `dynamodb:Query` and `dynamodb:PutItem` on the table, `cloudwatch:GetMetricData`, and
+  on gated stages `ssm:GetParameter` with `kms:Decrypt` for the gate code.
+
+## Log retention
+
+`logRetention(stage)` gives a value for `logging.retention` on `sst.aws.Function`: `"3 months"` in production and
+`"1 month"` everywhere else.
+
 ## Secrets and config
 
 - Secrets: declare `new sst.Secret("Name")`; set values with `sst secret set Name --stage <stage>`.

@@ -1,6 +1,6 @@
 {
   "name": "@opinionatedsoftware/sst-foundation",
-  "version": "0.15.2",
+  "version": "0.15.3",
   "description": "Opinionated SST defaults for my web apps",
   "type": "module",
   "exports": {
@@ -27,6 +27,18 @@
     "./doorman/react": {
       "types": "./dist/doorman/react.d.ts",
       "default": "./dist/doorman/react.js"
+    },
+    "./slo": {
+      "types": "./dist/slo/index.d.ts",
+      "default": "./dist/slo/index.js"
+    },
+    "./slo/hono": {
+      "types": "./dist/slo/hono.d.ts",
+      "default": "./dist/slo/hono.js"
+    },
+    "./slo/aws": {
+      "types": "./dist/slo/aws.d.ts",
+      "default": "./dist/slo/aws.js"
     }
   },
   "files": [
@@ -46,13 +58,21 @@
     "@opinionatedsoftware/doorman": "0.3.3"
   },
   "peerDependencies": {
+    "@aws-sdk/client-cloudwatch": "^3.600.0",
     "@aws-sdk/client-dynamodb": "^3.600.0",
+    "@aws-sdk/client-ssm": "^3.600.0",
     "@aws-sdk/lib-dynamodb": "^3.600.0",
     "hono": "^4.6.0 || ^5.0.0",
     "react": "^18.0.0 || ^19.0.0"
   },
   "peerDependenciesMeta": {
+    "@aws-sdk/client-cloudwatch": {
+      "optional": true
+    },
     "@aws-sdk/client-dynamodb": {
+      "optional": true
+    },
+    "@aws-sdk/client-ssm": {
       "optional": true
     },
     "@aws-sdk/lib-dynamodb": {
@@ -66,7 +86,9 @@
     }
   },
   "devDependencies": {
+    "@aws-sdk/client-cloudwatch": "3.1194.0",
     "@aws-sdk/client-dynamodb": "3.1194.0",
+    "@aws-sdk/client-ssm": "3.1194.0",
     "@aws-sdk/lib-dynamodb": "3.1194.0",
     "@biomejs/biome": "2.6.11",
     "@types/node": "26.6.12",
