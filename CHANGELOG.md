@@ -10,6 +10,22 @@ Version numbers, while on 0.x and from v0.15.1 on: the middle number goes up for
 everything else, features included. A release that carries a new doorman is breaking only if that doorman release is
 breaking for apps.
 
+## v0.15.3 (2026-12-24)
+
+New: SLO history kept in the app's own account, and a shared log retention rule. No breaking changes.
+
+Upgrade: pin `@opinionatedsoftware/sst-foundation` at exactly 0.15.3 and bump `uses:` to `v0.15.3`. Nothing else is needed
+unless you want SLO history: `docs/usage.md`, "SLO history".
+
+- New entry points `slo`, `slo/hono` and `slo/aws`: a job that checks uptime every minute, reads request counts, and rolls
+  both up into 1-minute, 10-minute, 1-hour and 1-day slots in DynamoDB. Hours and days are kept for good by default.
+- Each app chooses its SLOs (`slos`, by name, from any source of good and total counts), how long each tier is kept (`keep`)
+  and how far back the job repairs interruptions (`lookbackMinutes`).
+- `summarize` gives the ratio, the error budget left, and `coverage`: how much of the window was actually checked.
+- `requestCounts`, Hono middleware that counts requests and 5xx answers as CloudWatch metrics.
+- `logRetention(stage)`: 90 days of function logs in production, 30 elsewhere, or an app's own values.
+- New optional peer dependencies, only for `slo/aws`: `@aws-sdk/client-cloudwatch` and `@aws-sdk/client-ssm`.
+
 ## v0.15.2 (2026-12-22)
 
 New: timed windows on gated stages, for demos and for testing the real sign-in, and doorman 0.3.3. No breaking changes.
