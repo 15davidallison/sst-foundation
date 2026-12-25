@@ -5,16 +5,26 @@ import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { GetParameterCommand, SSMClient } from "@aws-sdk/client-ssm";
 import { DynamoDBDocumentClient, PutCommand, QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { REQUEST_FAILURES_METRIC, REQUESTS_METRIC } from "./hono.ts";
-import { type SloStore, type Slot, slotExpiry, slotKey, type Tier } from "./index.ts";
+import { type CheckOptions, type CountSource, type KeepDays, keepDays, type SloStore, type Slot, slotExpiry, slotKey, type Tier } from "./index.ts";
 
 /** Anything with an AWS SDK client's `send`; tests pass their own. */
 // biome-ignore lint/suspicious/noExplicitAny: the SDK's send is generic over its commands
 type Sender = { send(command: any): Promise<any> };
 
+export interface DynamoSloStoreOptions {
+  /** How long to keep each tier; tiers left out keep their default. A slot's expiry is set when it's written, so a change applies to slots written from then on. */
+  keep?: Partial<KeepDays>;
+  /** A document client. */
+  db?: Sender;
+}
+
 export class DynamoSloStore implements SloStore {
+  readonly keep: KeepDays;
   private table: string;
   private db: Sender;
-  constructor(table: string, db: Sender = DynamoDBDocumentClient.from(new DynamoDBClient({}))) {
+  constructor(table: string, { keep, db = DynamoDBDocumentClient.from(new DynamoDBClient({})) }: DynamoSloStoreOptions = {}) {
+    if (!table) throw new Error("DynamoSloStore: no table name");
+    this.keep = keepDays(keep);
     this.table = table;
     this.db = db;
   }
@@ -40,7 +50,7 @@ export class DynamoSloStore implements SloStore {
   }
 
   async write(slo: string, tier: Tier, { at, good, total }: Slot, opts?: { ifAbsent?: boolean }): Promise<void> {
-    const expires = slotExpiry(tier, at);
+    const expires = slotExpiry(tier, at, this.keep);
     try {
       await this.db.send(
         new PutCommand({
@@ -55,14 +65,20 @@ export class DynamoSloStore implements SloStore {
   }
 }
 
-/** Per-minute counts from the metrics `requestCounts` writes. Minutes without requests are left out. */
-export function cloudWatchRequests({ namespace, stage, client = new CloudWatchClient({}) }: { namespace: string; stage: string; client?: Sender }) {
+/**
+ * A request SLO's counts, from the metrics `requestCounts` writes. Minutes without requests are left out, and so are
+ * minutes that have only one of the two metrics yet. Throws when CloudWatch's answer is incomplete, so a later run retries.
+ */
+export function cloudWatchRequests({ namespace, stage, client = new CloudWatchClient({}) }: { namespace: string; stage: string; client?: Sender }): CountSource {
+  if (!namespace || !stage) throw new Error("cloudWatchRequests: namespace and stage are required");
   const query = (Id: string, MetricName: string) => ({
     Id,
     MetricStat: { Metric: { Namespace: namespace, MetricName, Dimensions: [{ Name: "Stage", Value: stage }] }, Period: 60, Stat: "Sum" },
   });
-  return async (from: number, to: number): Promise<Slot[]> => {
-    const values: Record<string, Map<number, number>> = { total: new Map(), failed: new Map() };
+  const counts = async (from: number, to: number): Promise<Slot[]> => {
+    const total = new Map<number, number>();
+    const failed = new Map<number, number>();
+    const status: Record<string, string | undefined> = {}; // the last page's, per query: earlier pages may say PartialData
     let NextToken: string | undefined;
     do {
       const r = await client.send(
@@ -73,25 +89,39 @@ export function cloudWatchRequests({ namespace, stage, client = new CloudWatchCl
           NextToken,
         }),
       );
-      for (const m of r.MetricDataResults ?? [])
+      for (const m of r.MetricDataResults ?? []) {
+        status[m.Id] = m.StatusCode;
+        const values = m.Id === "total" ? total : failed;
         (m.Timestamps ?? []).forEach((t: Date, i: number) => {
-          values[m.Id]?.set(t.getTime(), m.Values?.[i] ?? 0);
+          values.set(t.getTime(), m.Values[i]);
         });
+      }
       NextToken = r.NextToken;
     } while (NextToken);
-    return [...values.total]
-      .filter(([, total]) => total > 0)
-      .map(([at, total]) => ({ at, good: total - (values.failed.get(at) ?? 0), total }))
-      .sort((a, b) => a.at - b.at);
+    for (const id of ["total", "failed"]) {
+      if (status[id] !== "Complete") throw new Error(`cloudWatchRequests: incomplete answer for "${id}" (${status[id] ?? "missing"})`);
+    }
+    const slots: Slot[] = [];
+    for (const [at, n] of total) {
+      const bad = failed.get(at);
+      if (n > 0 && bad !== undefined) slots.push({ at, good: n - bad, total: n });
+    }
+    return slots.sort((a, b) => a.at - b.at);
   };
+  return { counts };
 }
 
-/** `checkUrl` headers that pass the non-prod gate: the code from its SSM parameter, kept until a 401 asks for it again. */
-export function gateHeaders(parameter: string, client: Sender = new SSMClient({})) {
+/**
+ * `urlCheck` headers that pass the non-prod gate: the code from its SSM parameter, kept until a 401 asks for it again.
+ * Undefined without a parameter name, so the same code runs on stages that have no gate.
+ */
+export function gateHeaders(parameter: string | undefined, client?: Sender): CheckOptions["headers"] {
+  if (!parameter) return undefined;
+  const ssm: Sender = client ?? new SSMClient({});
   let code: string | undefined;
-  return async (fresh: boolean): Promise<Record<string, string>> => {
+  return async (fresh) => {
     if (fresh || code === undefined) {
-      const r = await client.send(new GetParameterCommand({ Name: parameter, WithDecryption: true }));
+      const r = await ssm.send(new GetParameterCommand({ Name: parameter, WithDecryption: true }));
       code = r.Parameter?.Value;
       if (!code) throw new Error(`gateHeaders: ${parameter} has no value`);
     }

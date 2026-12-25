@@ -18,9 +18,12 @@ Upgrade: pin `@opinionatedsoftware/sst-foundation` at exactly 0.15.3 and bump `u
 unless you want SLO history: `docs/usage.md`, "SLO history".
 
 - New entry points `slo`, `slo/hono` and `slo/aws`: a job that checks uptime every minute, reads request counts, and rolls
-  both up into 1-minute, 10-minute, 1-hour and 1-day slots in DynamoDB. Hours and days are kept for good.
+  both up into 1-minute, 10-minute, 1-hour and 1-day slots in DynamoDB. Hours and days are kept for good by default.
+- Each app chooses its SLOs (`slos`, by name, from any source of good and total counts), how long each tier is kept (`keep`)
+  and how far back the job repairs interruptions (`lookbackMinutes`).
+- `summarize` gives the ratio, the error budget left, and `coverage`: how much of the window was actually checked.
 - `requestCounts`, Hono middleware that counts requests and 5xx answers as CloudWatch metrics.
-- `logRetention(stage)`: 90 days of function logs in production, 30 elsewhere.
+- `logRetention(stage)`: 90 days of function logs in production, 30 elsewhere, or an app's own values.
 - New optional peer dependencies, only for `slo/aws`: `@aws-sdk/client-cloudwatch` and `@aws-sdk/client-ssm`.
 
 ## v0.15.2 (2026-12-22)

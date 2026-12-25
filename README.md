@@ -13,6 +13,8 @@ them per app.
   redeploy. Deploys are pinned to the expected account and refuse a mismatching `AWS_PROFILE`.
 - **Default CI/CD** as a reusable GitHub Actions workflow: lint, typecheck, test, OIDC deploy (no stored
   AWS keys), smoke check. Customizable per app.
+- **SLO history (optional).** Uptime and request results kept in the app's own AWS account, with retention and SLOs
+  each app can set. It's a record, not alerting or independent monitoring.
 - **Versioned.** Apps pin an exact npm version (and the same git tag for the workflows) and upgrade one at a time. See [CHANGELOG.md](CHANGELOG.md).
 
 Detailed options, troubleshooting and verification status: [docs/usage.md](docs/usage.md).
@@ -100,11 +102,13 @@ Prerequisites: an SST v4 app, a GitHub repo, and an AWS account with a GitHub OI
 
 ## Handing an app off (eject)
 
-sst-foundation's package includes its TypeScript source, makes no network calls, and depends only on doorman (for
-the sign-in entry points), so an app can drop it without a rewrite:
+sst-foundation's package includes its TypeScript source and requires only doorman (for the sign-in entry points), so an
+app can drop it without a rewrite. Nothing in it calls a service of ours; the optional SLO history calls only the app's own
+URL and AWS account.
 
 1. Copy `node_modules/@opinionatedsoftware/sst-foundation/src` into the app (for example `infra/foundation/`). If the app uses sign-in, add
-   `@opinionatedsoftware/doorman` as a direct dependency and import it instead of the `doorman` entry points.
+   `@opinionatedsoftware/doorman` as a direct dependency and import it instead of the `doorman` entry points. If it keeps
+   SLO history, add the AWS SDK clients listed in [docs/usage.md](docs/usage.md), "SLO history".
 2. Change the `import("@opinionatedsoftware/sst-foundation")` in `sst.config.ts` to the local path, and remove the dependency.
 3. Copy `.github/workflows/app-ci.yml` into the app's own workflows and call it locally.
 

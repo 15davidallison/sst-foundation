@@ -1,7 +1,7 @@
 {
   "name": "@opinionatedsoftware/sst-foundation",
   "version": "0.15.3",
-  "description": "Opinionated SST defaults for my web apps",
+  "description": "Opinionated SST defaults for web apps: stages, tagging, account targeting, CI/CD, sign-in and SLO history",
   "type": "module",
   "exports": {
     ".": {

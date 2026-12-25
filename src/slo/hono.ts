@@ -11,11 +11,16 @@ export interface RequestCountsOptions {
   stage: string;
   /** Paths left out. Default: health endpoints (`/health` and below), whose checks would drown out real requests. */
   ignore?: RegExp;
+  /** Default: straight to stdout. `console.log` would wrap the line under Lambda's JSON log format, hiding the metrics. */
   write?: (line: string) => void;
 }
 
+const toStdout = (line: string) => {
+  process.stdout.write(`${line}\n`);
+};
+
 /** Register it before everything else, so it sees the final status. A 5xx is a failure; a 4xx is the caller's. */
-export function requestCounts({ namespace, stage, ignore = /\/health(\/|$)/, write = console.log }: RequestCountsOptions): MiddlewareHandler {
+export function requestCounts({ namespace, stage, ignore = /\/health(\/|$)/, write = toStdout }: RequestCountsOptions): MiddlewareHandler {
   const count = (method: string, status: number, start: number) =>
     write(
       JSON.stringify({
@@ -39,7 +44,7 @@ export function requestCounts({ namespace, stage, ignore = /\/health(\/|$)/, wri
       }),
     );
   return async (c, next) => {
-    if (ignore.test(c.req.path)) return next();
+    if (c.req.path.search(ignore) !== -1) return next(); // not test(), which keeps its place between calls with a g flag
     const start = Date.now();
     try {
       await next();

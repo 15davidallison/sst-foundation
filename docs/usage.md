@@ -25,7 +25,11 @@ The npm package ships compiled JavaScript with type declarations (and the source
 4. If the app uses sign-in, depend on `@opinionatedsoftware/doorman` directly and import from it instead of the
    `doorman` entry points.
 
-The library's only runtime dependency is doorman, and it makes no network calls, so nothing else changes.
+5. If the app keeps SLO history, add the AWS SDK clients listed under "SLO history" as direct dependencies, if they
+   aren't already, and import `slo` from the copy.
+
+The library's only required runtime dependency is doorman. The parts used at deploy time make no network calls, and
+nothing calls a service of ours. SLO history, if the app uses it, calls the app's own URL and its own AWS account.
 
 ## Stages
 
@@ -334,53 +338,129 @@ sign anyone in install nothing extra. The CHANGELOG names the doorman version ea
 
 ## SLO history
 
-An app can keep its own SLO results, in its own account, for as long as it wants. A function that runs every minute checks
-the app's URL and reads its request counts, and stores good and total counts in a DynamoDB table in four tiers:
+An app can keep its own SLO results, in its own AWS account, for as long as it wants. A function that runs every minute
+checks the app's URL and reads its request counts, and stores good and total counts in a DynamoDB table in four tiers:
 
-| Tier | Kept for |
+| Tier | Kept by default |
 |---|---|
 | 1 minute | 1 day |
 | 10 minutes | 7 days |
 | 1 hour | for good |
 | 1 day | for good |
 
-Slots hold counts, not percentages, so any window (30 days, a year, one year against another) is exact: add up good and
-total. Slots are in UTC. `summarize(slots, target)` returns the ratio and how much of the error budget is left.
+Slots hold counts, not percentages, so any window (30 days, a year, one year against another) is a sum of its slots, not
+an average of averages. Slots are in UTC.
+
+### What it doesn't do
+
+- **It isn't alerting.** It records results. For alerts, use CloudWatch alarms, including one on this function's errors.
+- **It isn't independent monitoring.** The check runs in the app's own account and region. An AWS problem that stops both
+  leaves minutes missing rather than bad, so always show `coverage` (below) next to an uptime figure. If you owe someone
+  an uptime commitment, add a check from outside AWS.
+- **Uptime is sampled** once a minute, so an outage shorter than that can go unseen.
+
+### Setup
 
 | Entry point | What's in it |
 |---|---|
-| `…/slo` | `sloJob` (the scheduled function), `checkUrl`, `rollup`, `summarize`, `sloTable`, `MemorySloStore`. No AWS SDK. |
+| `…/slo` | `sloJob` (the scheduled function), `urlCheck`, `summarize`, `rollup`, `sloTable`, `MemorySloStore`. No AWS SDK. |
 | `…/slo/hono` | `requestCounts`, middleware that counts requests and 5xx answers as CloudWatch metrics. |
 | `…/slo/aws` | `DynamoSloStore`, `cloudWatchRequests`, `gateHeaders`. Needs `@aws-sdk/client-cloudwatch`, `client-dynamodb`, `lib-dynamodb` and `client-ssm`. |
 
-```ts title="api/slo.ts"
-import { sloJob } from "@opinionatedsoftware/sst-foundation/slo";
-import { cloudWatchRequests, DynamoSloStore, gateHeaders } from "@opinionatedsoftware/sst-foundation/slo/aws";
+1. Count requests. Register the middleware before everything else, so it sees the final status:
 
-export const handler = sloJob({
-  store: new DynamoSloStore(process.env.SLO_TABLE ?? ""),
-  uptime: { url: process.env.HEALTH_URL ?? "", headers: gateHeaders(process.env.GATE_PARAMETER ?? "") }, // headers: gated stages only
-  requests: { counts: cloudWatchRequests({ namespace: "acme-site", stage: process.env.APP_STAGE ?? "" }) },
-});
+   ```ts
+   app.use("*", requestCounts({ namespace: "acme-site", stage: process.env.APP_STAGE ?? "" }));
+   ```
+
+2. Write the job:
+
+   ```ts title="api/slo.ts"
+   import { sloJob, urlCheck } from "@opinionatedsoftware/sst-foundation/slo";
+   import { cloudWatchRequests, DynamoSloStore, gateHeaders } from "@opinionatedsoftware/sst-foundation/slo/aws";
+
+   export const handler = sloJob({
+     store: new DynamoSloStore(process.env.SLO_TABLE ?? ""),
+     slos: {
+       uptime: urlCheck({ url: process.env.HEALTH_URL ?? "", headers: gateHeaders(process.env.GATE_PARAMETER) }),
+       requests: cloudWatchRequests({ namespace: "acme-site", stage: process.env.APP_STAGE ?? "" }),
+     },
+   });
+   ```
+
+   A missing table name, URL or stage throws when the function starts, so it shows as an error and not as downtime.
+
+3. Create the table and the schedule in `sst.config.ts`, inside `run()`:
+
+   ```ts
+   const { sloTable } = await import("@opinionatedsoftware/sst-foundation/slo");
+   const table = new sst.aws.Dynamo("Slo", { ...sloTable });
+   const gateParameter = ""; // on a gated stage: `/qa/${$app.name}/nonprod-gate-token`
+
+   new sst.aws.CronV2("SloJob", {
+     schedule: "rate(1 minute)",
+     event: { time: "<aws.scheduler.scheduled-time>" }, // EventBridge Scheduler fills this in
+     function: {
+       handler: "api/slo.handler",
+       timeout: "60 seconds",
+       environment: {
+         SLO_TABLE: table.name,
+         HEALTH_URL: "https://acme.example/api/health",
+         APP_STAGE: $app.stage,
+         GATE_PARAMETER: gateParameter,
+       },
+       permissions: [
+         { actions: ["dynamodb:Query", "dynamodb:PutItem"], resources: [table.arn] },
+         { actions: ["cloudwatch:GetMetricData"], resources: ["*"] }, // has no resource-level permissions
+         // on a gated stage also ssm:GetParameter on the parameter, and kms:Decrypt on its key
+       ],
+     },
+   });
+   ```
+
+   Keep the `event` line: its `time` decides which minute a run counts for. Without it a retried run counts for the minute
+   it ran in. (The older `sst.aws.Cron` sends a `time` by itself.) Run the job every minute; other intervals aren't
+   supported, and some would never roll up.
+
+### Reading results
+
+```ts
+const to = Date.now();
+const from = to - 30 * 86_400_000;
+const { ratio, budgetLeft, coverage } = summarize(await store.read("uptime", "1h", from, to), 0.999, { expected: 30 * 1440 });
 ```
 
-In `sst.config.ts`, make the table with `new sst.aws.Dynamo("Slo", { ...sloTable })` and run the function from an
-EventBridge rule with `rate(1 minute)`, passing the event through: its `time` decides which minute a run counts for.
+`ratio` is good out of total, `budgetLeft` the share of the error budget left (negative when overspent), and `coverage` the
+share of expected checks that were made. `expected` only makes sense for checks, one a minute; leave it out for requests.
 
-- **Uptime** counts one check a minute: good on a 2xx, bad when two tries in a row fail. Point it at an endpoint that
-  exercises the app's dependencies.
-- **Unknown minutes.** A minute the check didn't run, or wasn't let in (401), isn't counted either way. Compare `total`
-  with the minutes in the window to see how many are missing.
-- **Requests**: a 5xx is a failure. `requestCounts` leaves out paths with a `/health` segment, so checks don't drown out
-  real requests. A request that never reaches the app, or that ends in a crash or timeout, isn't in these counts;
-  uptime covers those.
-- **IAM** for the function's role: `dynamodb:Query` and `dynamodb:PutItem` on the table, `cloudwatch:GetMetricData`, and
-  on gated stages `ssm:GetParameter` with `kms:Decrypt` for the gate code.
+### What counts
+
+- **Uptime**: one check a minute, good on a 2xx, bad when two tries fail. Point it at an endpoint that exercises the
+  app's dependencies.
+- **Unknown minutes** aren't counted either way: the check didn't run, ran two minutes late or more, or wasn't let through
+  the gate. Without `headers` there is no gate, and a 401 is bad like any other failure.
+- **Requests**: a 5xx is a failure. `requestCounts` leaves out paths with a `/health` segment (`ignore` changes that), so
+  checks don't drown out real requests. A request that never reaches the app, or that ends in a crash or timeout, isn't in
+  these counts; uptime covers those.
+
+### Changing the defaults
+
+- **Retention**: `new DynamoSloStore(table, { keep: { "1m": 14, "1h": 730 } })`, in days or `"forever"`. Tiers left out
+  keep their default. A slot's expiry is set when it's written, so a change applies to slots written from then on. A tier
+  has to outlive the next one's slot plus the lookback, or `sloJob` throws. Slot lengths are fixed.
+- **Lookback**: every ten minutes the job re-reads the last `lookbackMinutes` (180), which repairs shorter interruptions
+  by itself. After a longer one, raise it for one deploy. The 1-minute tier limits how far it can reach: just under a day by
+  default, more with a longer `keep`. CloudWatch has 1-minute metrics for 15 days. A missed uptime check can't be made up.
+- **Other SLOs**: add an entry to `slos`, with any name. A source is either `{ check }`, which returns this minute's
+  `{ good, total }` (or `undefined` when it can't tell), or `{ counts }`, which returns per-minute slots for a period and
+  throws when it can't get them all. Anything that can be put as good out of total fits. A name is part of the stored key,
+  so renaming an SLO starts a new history.
 
 ## Log retention
 
-`logRetention(stage)` gives a value for `logging.retention` on `sst.aws.Function`: `"3 months"` in production and
-`"1 month"` everywhere else.
+`logRetention(stage)` gives a value for `logging.retention` on `sst.aws.Function`: `"3 months"` in production (account
+stages included) and `"1 month"` everywhere else. To set your own:
+`logRetention($app.stage, { production: "1 year", nonprod: "1 week" })`. SLO history doesn't depend on it.
 
 ## Secrets and config
 
