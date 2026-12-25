@@ -10,6 +10,15 @@ Version numbers, while on 0.x and from v0.15.1 on: the middle number goes up for
 everything else, features included. A release that carries a new doorman is breaking only if that doorman release is
 breaking for apps.
 
+## v0.15.4 (2026-12-24)
+
+`logRetention(stage)` has a return type that SST's `logging.retention` accepts as it is. No breaking changes. 0.15.3 isn't
+on npm, so this is the first version there with the SLO history and log retention described below.
+
+Upgrade: pin `@opinionatedsoftware/sst-foundation` at exactly 0.15.4 and bump `uses:` to `v0.15.4`.
+
+- An app's own values (`logRetention(stage, { production: "1 year" })`) are checked against SST's list where they're used.
+
 ## v0.15.3 (2026-12-24)
 
 New: SLO history kept in the app's own account, and a shared log retention rule. No breaking changes.
