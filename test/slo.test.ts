@@ -268,3 +268,18 @@ test("logRetention: 90 days in production, 30 elsewhere", () => {
   assert.equal(own, "1 year");
   assert.equal(logRetention("staging", { production: "1 year" }), "1 month");
 });
+
+test("logRetention fits SST's retention option, and a value SST doesn't have is a type error", () => {
+  // The shape of `logging.retention` on sst.aws.Function: Pulumi's Input over a union of names.
+  type Output<T> = { apply<U>(f: (t: T) => U): Output<U> };
+  type Input<T> = T | Promise<T> | Output<T>;
+  type Args = { logging?: Input<{ retention?: Input<"1 week" | "1 month" | "3 months" | "1 year"> }> };
+  const all: Args[] = [
+    { logging: { retention: logRetention("staging") } },
+    { logging: { retention: logRetention("staging", { production: "1 year" }) } },
+    { logging: { retention: logRetention("staging", { nonprod: "1 week" }) } },
+    // @ts-expect-error not one of SST's values
+    { logging: { retention: logRetention("staging", { production: "1 yeer" }) } },
+  ];
+  assert.equal(all.length, 4);
+});
