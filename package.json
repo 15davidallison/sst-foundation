@@ -86,14 +86,14 @@
     }
   },
   "devDependencies": {
-    "@aws-sdk/client-cloudwatch": "3.1194.0",
-    "@aws-sdk/client-dynamodb": "3.1194.0",
-    "@aws-sdk/client-ssm": "3.1194.0",
-    "@aws-sdk/lib-dynamodb": "3.1194.0",
-    "@biomejs/biome": "2.6.11",
+    "@aws-sdk/client-cloudwatch": "3.1197.0",
+    "@aws-sdk/client-dynamodb": "3.1197.0",
+    "@aws-sdk/client-ssm": "3.1197.0",
+    "@aws-sdk/lib-dynamodb": "3.1197.0",
+    "@biomejs/biome": "2.6.12",
     "@types/node": "26.6.12",
     "@types/react": "19.3.4",
-    "hono": "5.0.3",
+    "hono": "5.0.5",
     "react": "19.3.1",
     "typescript": "7.1.2"
   },
